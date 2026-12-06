@@ -29,6 +29,8 @@ describe('AuthService', () => {
       users.set(doc.email, doc);
       return Promise.resolve(doc);
     }),
+    setVerificationCode: jest.fn().mockResolvedValue(undefined),
+    markEmailVerified: jest.fn().mockResolvedValue(undefined),
   } as unknown as AuthRepository;
 
   const mockConfig = {
@@ -43,7 +45,10 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     users.clear();
-    service = new AuthService(mockRepo, mockConfig);
+    const mockEmailService = {
+      sendVerificationCode: jest.fn().mockResolvedValue(undefined),
+    } as never;
+    service = new AuthService(mockRepo, mockConfig, mockEmailService);
   });
 
   it('registers a user, hashes password, and returns JWT + user', async () => {

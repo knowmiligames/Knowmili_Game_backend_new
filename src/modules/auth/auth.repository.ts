@@ -12,6 +12,11 @@ export interface UserDocument {
   targetTrack: string;
   locale: string;
   isActive: boolean;
+  emailVerified?: boolean;
+  verificationCode?: string | null;
+  verificationCodeExpiresAt?: Date | null;
+  otpAttempts?: number;
+  lastOtpSentAt?: Date | null;
   dailyGoalXp?: number;
   soundEnabled?: boolean;
   dailyReminder?: boolean;
@@ -47,12 +52,55 @@ export class AuthRepository {
       targetTrack: input.targetTrack,
       locale: input.locale,
       isActive: true,
+      emailVerified: false,
       createdAt: now,
       updatedAt: now,
     };
 
     const result = await db.collection<UserDocument>('users').insertOne(doc);
     return { ...doc, _id: result.insertedId };
+  }
+
+  async setVerificationCode(email: string, code: string, expiresAt: Date): Promise<void> {
+    const db = await this.mongo.getDb();
+    await db.collection<UserDocument>('users').updateOne(
+      { email: email.toLowerCase().trim() },
+      {
+        $set: {
+          verificationCode: code,
+          verificationCodeExpiresAt: expiresAt,
+          otpAttempts: 0,
+          lastOtpSentAt: new Date(),
+          updatedAt: new Date(),
+        },
+      },
+    );
+  }
+
+  async incrementOtpAttempts(email: string): Promise<number> {
+    const db = await this.mongo.getDb();
+    const res = await db.collection<UserDocument>('users').findOneAndUpdate(
+      { email: email.toLowerCase().trim() },
+      { $inc: { otpAttempts: 1 }, $set: { updatedAt: new Date() } },
+      { returnDocument: 'after' },
+    );
+    return res?.otpAttempts ?? 1;
+  }
+
+  async markEmailVerified(email: string): Promise<void> {
+    const db = await this.mongo.getDb();
+    await db.collection<UserDocument>('users').updateOne(
+      { email: email.toLowerCase().trim() },
+      {
+        $set: {
+          emailVerified: true,
+          verificationCode: null,
+          verificationCodeExpiresAt: null,
+          otpAttempts: 0,
+          updatedAt: new Date(),
+        },
+      },
+    );
   }
 
   async findById(id: string): Promise<UserDocument | null> {

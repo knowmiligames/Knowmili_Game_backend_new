@@ -2,12 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
-  @ApiProperty({ example: 'Sahan Abeysinghe' })
+  @ApiProperty({ example: 'John Doe' })
   @IsString()
   @MinLength(2)
   displayName!: string;
 
-  @ApiProperty({ example: 'sahan@example.com' })
+  @ApiProperty({ example: 'john.doe@example.com' })
   @IsEmail()
   email!: string;
 
