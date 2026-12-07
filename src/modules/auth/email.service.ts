@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import nodemailer, { type Transporter } from 'nodemailer';
 import type { EnvConfig } from '@/config/env.schema';
@@ -17,6 +17,8 @@ export class EmailService {
     if (!this.transporter && user && pass) {
       this.transporter = nodemailer.createTransport({
         service: 'gmail',
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
         auth: {
           user,
           pass,
@@ -86,9 +88,7 @@ export class EmailService {
       this.logger.log(`Verification email sent to ${toEmail}: ${info.messageId}`);
     } catch (error) {
       this.logger.error(`Failed to send verification email to ${toEmail}`, error as Error);
-      throw new InternalServerErrorException(
-        `Failed to send verification email: ${(error as Error).message}`,
-      );
+      this.logger.warn(`[EMAIL FALLBACK] To: ${toEmail} | Code: ${code}`);
     }
   }
 }
