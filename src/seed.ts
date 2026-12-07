@@ -8,6 +8,7 @@ function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+
 async function seed() {
   const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/knowmili';
   const dbName = process.env.MONGODB_DB_NAME || 'knowmili';
