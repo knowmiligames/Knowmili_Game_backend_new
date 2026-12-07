@@ -21,10 +21,38 @@ export class SeedService implements OnModuleInit {
       const defaultPassword = 'Password123!';
 
       const users = [
-        { email: 'superadmin@knowmili.local', displayName: 'Super Admin', role: 'SUPER_ADMIN', emailVerified: true, isActive: true, status: 'active' },
-        { email: 'admin@knowmili.local', displayName: 'Platform Admin', role: 'ADMIN', emailVerified: true, isActive: true, status: 'active' },
-        { email: 'teacher@knowmili.local', displayName: 'Default Teacher', role: 'TEACHER', emailVerified: true, isActive: true, status: 'active' },
-        { email: 'student@knowmili.local', displayName: 'John Doe', role: 'STUDENT', emailVerified: true, isActive: true, status: 'active' },
+        {
+          email: 'superadmin@knowmili.local',
+          displayName: 'Super Admin',
+          role: 'SUPER_ADMIN',
+          emailVerified: true,
+          isActive: true,
+          status: 'active',
+        },
+        {
+          email: 'admin@knowmili.local',
+          displayName: 'Platform Admin',
+          role: 'ADMIN',
+          emailVerified: true,
+          isActive: true,
+          status: 'active',
+        },
+        {
+          email: 'teacher@knowmili.local',
+          displayName: 'Default Teacher',
+          role: 'TEACHER',
+          emailVerified: true,
+          isActive: true,
+          status: 'active',
+        },
+        {
+          email: 'student@knowmili.local',
+          displayName: 'John Doe',
+          role: 'STUDENT',
+          emailVerified: true,
+          isActive: true,
+          status: 'active',
+        },
       ];
 
       for (const u of users) {
@@ -53,23 +81,75 @@ export class SeedService implements OnModuleInit {
       }
 
       const countries = [
-        { code: 'JP', name: 'Japan', nativeName: '日本', tagline: 'JLPT, JFT-Basic & SSW Skill Tests', isLocked: false, status: 'open', order: 1 },
-        { code: 'KR', name: 'South Korea', nativeName: '대한민국', tagline: 'EPS-TOPIK & Korean Language', isLocked: true, status: 'comingSoon', order: 2 },
-        { code: 'DE', name: 'Germany', nativeName: 'Deutschland', tagline: 'Goethe A1-B2 & Ausbildung Prep', isLocked: true, status: 'comingSoon', order: 3 },
-        { code: 'AU', name: 'Australia', nativeName: 'Australia', tagline: 'IELTS, PTE & Skilled Migration', isLocked: true, status: 'comingSoon', order: 4 },
-        { code: 'UK', name: 'United Kingdom', nativeName: 'United Kingdom', tagline: 'UKVI English & Care Visa Prep', isLocked: true, status: 'comingSoon', order: 5 },
-        { code: 'CA', name: 'Canada', nativeName: 'Canada', tagline: 'CELPIP, IELTS & French TEF', isLocked: true, status: 'comingSoon', order: 6 },
+        {
+          code: 'JP',
+          name: 'Japan',
+          nativeName: '日本',
+          tagline: 'JLPT, JFT-Basic & SSW Skill Tests',
+          isLocked: false,
+          status: 'open',
+          order: 1,
+        },
+        {
+          code: 'KR',
+          name: 'South Korea',
+          nativeName: '대한민국',
+          tagline: 'EPS-TOPIK & Korean Language',
+          isLocked: true,
+          status: 'comingSoon',
+          order: 2,
+        },
+        {
+          code: 'DE',
+          name: 'Germany',
+          nativeName: 'Deutschland',
+          tagline: 'Goethe A1-B2 & Ausbildung Prep',
+          isLocked: true,
+          status: 'comingSoon',
+          order: 3,
+        },
+        {
+          code: 'AU',
+          name: 'Australia',
+          nativeName: 'Australia',
+          tagline: 'IELTS, PTE & Skilled Migration',
+          isLocked: true,
+          status: 'comingSoon',
+          order: 4,
+        },
+        {
+          code: 'UK',
+          name: 'United Kingdom',
+          nativeName: 'United Kingdom',
+          tagline: 'UKVI English & Care Visa Prep',
+          isLocked: true,
+          status: 'comingSoon',
+          order: 5,
+        },
+        {
+          code: 'CA',
+          name: 'Canada',
+          nativeName: 'Canada',
+          tagline: 'CELPIP, IELTS & French TEF',
+          isLocked: true,
+          status: 'comingSoon',
+          order: 6,
+        },
       ];
 
       for (const c of countries) {
-        await db.collection('countries').updateOne(
-          { code: c.code },
-          { $setOnInsert: { ...c, createdAt: now, updatedAt: now } },
-          { upsert: true },
-        );
+        await db
+          .collection('countries')
+          .updateOne(
+            { code: c.code },
+            { $setOnInsert: { ...c, createdAt: now, updatedAt: now } },
+            { upsert: true },
+          );
       }
 
-      this.logger.log('Auto-seed verified (admin@knowmili.local / teacher@knowmili.local / student@knowmili.local).');
+      this.logger.log(
+        'Auto-seed verified (admin@knowmili.local / teacher@knowmili.local / student@knowmili.local).',
+      );
     } catch (error) {
       this.logger.warn(`Auto-seed skipped: ${(error as Error).message}`);
     }
