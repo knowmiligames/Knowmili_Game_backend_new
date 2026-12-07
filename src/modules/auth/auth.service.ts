@@ -77,8 +77,8 @@ export class AuthService {
     if (!user) {
       return { sent: true };
     }
-    if (user.lastOtpSentAt && Date.now() - new Date(user.lastOtpSentAt).getTime() < 60_000) {
-      throw new BadRequestException('Please wait 60 seconds before requesting another code.');
+    if (user.lastOtpSentAt && Date.now() - new Date(user.lastOtpSentAt).getTime() < 15_000) {
+      throw new BadRequestException('Please wait 15 seconds before requesting another code.');
     }
     const code = this.generateOtpCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -92,8 +92,8 @@ export class AuthService {
     if (!user) {
       return { sent: true };
     }
-    if (user.lastOtpSentAt && Date.now() - new Date(user.lastOtpSentAt).getTime() < 60_000) {
-      throw new BadRequestException('Please wait 60 seconds before requesting another code.');
+    if (user.lastOtpSentAt && Date.now() - new Date(user.lastOtpSentAt).getTime() < 15_000) {
+      throw new BadRequestException('Please wait 15 seconds before requesting another code.');
     }
     const code = this.generateOtpCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
