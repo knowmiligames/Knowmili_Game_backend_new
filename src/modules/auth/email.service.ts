@@ -71,6 +71,35 @@ export class EmailService {
       </div>
     `;
 
+    const resendKey = (this.configService.get('RESEND_API_KEY', { infer: true }) || '').trim();
+    if (resendKey) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: 'Knowmili <onboarding@resend.dev>',
+            to: [toEmail],
+            subject,
+            html,
+          }),
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(`Resend API ${res.status}: ${errText}`);
+        }
+        this.logger.log(`Verification email sent via Resend to ${toEmail}`);
+        return;
+      } catch (error) {
+        this.logger.error(`Resend failed for ${toEmail}`, error as Error);
+        this.logger.warn(`[EMAIL FALLBACK] To: ${toEmail} | Code: ${code}`);
+        return;
+      }
+    }
+
     const { transporter, fromEmail } = this.getTransporter();
 
     if (!transporter) {
