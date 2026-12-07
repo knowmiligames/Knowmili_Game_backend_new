@@ -1,0 +1,33 @@
+# Application
+NODE_ENV=development
+PORT=3000
+API_PREFIX=api/v1
+CORS_ORIGINS=http://localhost:5173,http://localhost:5174
+
+# MongoDB
+MONGODB_URI=mongodb://localhost:27017/knowmili
+
+# PostgreSQL (Prisma)
+DATABASE_URL=postgresql://vishanchathuranga:KnowMili_DB%402026%21@localhost:5432/knowmili?schema=public
+# Redis & BullMQ
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=
+
+# Authentication & Security
+JWT_ACCESS_SECRET=Q7vN9xK2mP5aR8wT3yL6uH1cF4jB0dE9sG2kM7pX5zA8qW3nV6tY1rC4bD9fH2jL
+JWT_REFRESH_SECRET=mR4xT8qL2vN6cY9pA3wK5hF1zD7sB0uG4jE8nQ2tX6aP9kV3yC5fH1dR7mW0bZ
+JWT_ACCESS_EXPIRES_IN=15m
+JWT_REFRESH_EXPIRES_IN=7d
+
+# S3-Compatible Media Storage
+S3_ENDPOINT=http://localhost:9000
+S3_REGION=us-east-1
+S3_BUCKET=knowmili-media
+S3_ACCESS_KEY_ID=YOUR_S3_ACCESS_KEY
+S3_SECRET_ACCESS_KEY=YOUR_S3_SECRET_KEY
+S3_FORCE_PATH_STYLE=true
+
+# Rate Limiting
+THROTTLE_TTL_MS=60000
+THROTTLE_LIMIT=120
