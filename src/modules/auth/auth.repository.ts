@@ -28,6 +28,7 @@ export interface CreateUserInput {
   email: string;
   passwordHash: string;
   displayName: string;
+  role?: Role;
   targetTrack: string;
   locale: string;
 }
@@ -48,7 +49,7 @@ export class AuthRepository {
       email: input.email.toLowerCase().trim(),
       passwordHash: input.passwordHash,
       displayName: input.displayName.trim(),
-      role: Role.STUDENT,
+      role: input.role ?? Role.STUDENT,
       targetTrack: input.targetTrack,
       locale: input.locale,
       isActive: true,

@@ -12,6 +12,7 @@ import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { EnvConfig } from '@/config/env.schema';
 import { AuthRepository, type UserDocument } from './auth.repository';
 import { EmailService } from './email.service';
+import { Role } from '@/common/types/role.enum';
 import type { RegisterDto } from './dto/register.dto';
 import type { LoginDto } from './dto/login.dto';
 import type { AuthResponseDto } from './dto/auth-response.dto';
@@ -36,6 +37,7 @@ export class AuthService {
       email: dto.email,
       passwordHash,
       displayName: dto.displayName,
+      role: dto.accountType === 'TEACHER' ? Role.TEACHER : Role.STUDENT,
       targetTrack: dto.targetTrack ?? 'JLPT_N5',
       locale: dto.locale ?? 'en',
     });

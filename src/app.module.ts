@@ -19,6 +19,7 @@ import { AttemptsModule } from '@/modules/attempts/attempts.module';
 import { ProgressModule } from '@/modules/progress/progress.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { AdminModule } from '@/modules/admin/admin.module';
+import { SeedService } from './seed.service';
 
 @Module({
   imports: [
@@ -51,7 +52,7 @@ import { AdminModule } from '@/modules/admin/admin.module';
     MediaModule,
     AdminModule,
   ],
-  providers: [
+  providers: [SeedService,
     {
       provide: APP_FILTER,
       useClass: HttpExceptionFilter,

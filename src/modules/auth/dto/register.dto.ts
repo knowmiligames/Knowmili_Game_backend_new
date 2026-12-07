@@ -28,4 +28,9 @@ export class RegisterDto {
   @IsOptional()
   @IsIn(['en', 'si', 'ta', 'vi', 'id', 'ne'])
   locale?: 'en' | 'si' | 'ta' | 'vi' | 'id' | 'ne';
+
+  @ApiPropertyOptional({ enum: ['STUDENT', 'TEACHER'], default: 'STUDENT' })
+  @IsOptional()
+  @IsIn(['STUDENT', 'TEACHER'])
+  accountType?: 'STUDENT' | 'TEACHER';
 }
