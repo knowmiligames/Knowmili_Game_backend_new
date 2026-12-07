@@ -21,6 +21,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
+    "seed": "ts-node -r tsconfig-paths/register src/seed.ts",
     "openapi:export": "ts-node -r tsconfig-paths/register src/openapi/export-openapi.ts"
   },
   "dependencies": {
@@ -41,6 +42,7 @@
     "ioredis": "^5.5.0",
     "jsonwebtoken": "^9.0.3",
     "mongodb": "^7.9.1",
+    "nodemailer": "^10.6.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^3.24.2"
@@ -54,6 +56,7 @@
     "@types/jest": "^29.5.14",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.13.5",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^6.0.2",
     "eslint": "^9.21.0",
     "eslint-config-prettier": "^10.0.1",

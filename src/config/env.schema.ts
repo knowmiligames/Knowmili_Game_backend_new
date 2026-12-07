@@ -33,6 +33,9 @@ export const envSchema = z.object({
 
   THROTTLE_TTL_MS: z.coerce.number().int().positive().default(60000),
   THROTTLE_LIMIT: z.coerce.number().int().positive().default(120),
+
+  GOOGLE_GMAIL: z.string().email().optional(),
+  GOOGLE_PASSWORD: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
