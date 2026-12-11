@@ -20,14 +20,6 @@ async function seed() {
 
     const testUsers = [
       {
-        email: 'superadmin@knowmili.local',
-        displayName: 'Super Admin',
-        role: 'SUPER_ADMIN',
-        emailVerified: true,
-        isActive: true,
-        status: 'active',
-      },
-      {
         email: 'admin@knowmili.local',
         displayName: 'Platform Admin',
         role: 'ADMIN',

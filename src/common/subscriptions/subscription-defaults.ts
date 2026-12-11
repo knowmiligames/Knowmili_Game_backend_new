@@ -6,6 +6,7 @@ export interface SubscriptionPlanDefinition {
   tagline: string;
   badge: string;
   priceMonthlyUsd: number;
+  priceAnnualUsd: number;
   billingIntervalLabel: string;
   accentColor: string;
   popular: boolean;
@@ -16,6 +17,7 @@ export interface SubscriptionPlanDefinition {
   welcomeFreeQuestions: number;
   unlimitedQuestions: boolean;
   unlimitedHearts: boolean;
+  displayOrder: number;
   features: string[];
 }
 
@@ -36,6 +38,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     tagline: 'Start learning any subject free with welcome access & daily Diamonds.',
     badge: 'Starter Tier',
     priceMonthlyUsd: 0,
+    priceAnnualUsd: 0,
     billingIntervalLabel: '/ month',
     accentColor: '#171717',
     popular: false,
@@ -46,6 +49,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     welcomeFreeQuestions: 20,
     unlimitedQuestions: false,
     unlimitedHearts: false,
+    displayOrder: 0,
     features: [
       '20 Welcome Questions completely FREE (0 Diamonds)',
       '100 Starter Diamonds free upon registration',
@@ -60,6 +64,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     tagline: 'More daily Diamonds, lower question cost, and faster daily progress.',
     badge: 'Smart Learner',
     priceMonthlyUsd: 4.99,
+    priceAnnualUsd: 49.9,
     billingIntervalLabel: '/ month',
     accentColor: '#0284C7',
     popular: false,
@@ -70,6 +75,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     welcomeFreeQuestions: 50,
     unlimitedQuestions: false,
     unlimitedHearts: false,
+    displayOrder: 1,
     features: [
       '600 Monthly Bonus Diamonds on activation',
       '50 Zero-Diamond Bonus Questions included',
@@ -84,6 +90,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     tagline: 'High-volume Diamonds + Unlimited Hearts for serious exam & skill mastery.',
     badge: 'Most Popular',
     priceMonthlyUsd: 9.99,
+    priceAnnualUsd: 99.9,
     billingIntervalLabel: '/ month',
     accentColor: '#16A34A',
     popular: true,
@@ -94,6 +101,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     welcomeFreeQuestions: 150,
     unlimitedQuestions: false,
     unlimitedHearts: true,
+    displayOrder: 2,
     features: [
       '1,500 Monthly Bonus Diamonds on activation',
       '150 Zero-Diamond Bonus Questions included',
@@ -108,6 +116,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     tagline: 'Unlimited zero-cost questions, Unlimited Hearts, and VIP Diamond rewards.',
     badge: 'Ultimate All-Access',
     priceMonthlyUsd: 19.99,
+    priceAnnualUsd: 199.9,
     billingIntervalLabel: '/ month',
     accentColor: '#7C3AED',
     popular: false,
@@ -118,6 +127,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     welcomeFreeQuestions: 500,
     unlimitedQuestions: true,
     unlimitedHearts: true,
+    displayOrder: 3,
     features: [
       'Unlimited Lesson & Exam Questions (0 Diamond cost)',
       'Unlimited Hearts Shield 24/7 across all tracks',
@@ -149,10 +159,14 @@ export function normalizeGlobalSubscriptionConfig(
 
   const plans: SubscriptionPlanDefinition[] = DEFAULT_SUBSCRIPTION_PLANS.map((def) => {
     const saved = savedByPlanId.get(def.planId);
-    if (!saved) return { ...def, features: [...def.features] };
+    if (!saved) return { ...def, features: [...def.features], displayOrder: PLAN_ORDER.indexOf(def.planId) };
     const features = Array.isArray(saved.features)
       ? (saved.features as unknown[]).map((f) => String(f ?? '').trim()).filter(Boolean)
       : [...def.features];
+    const fallbackOrder = PLAN_ORDER.indexOf(def.planId);
+    const displayOrder = Number.isFinite(Number(saved.displayOrder))
+      ? Math.round(Number(saved.displayOrder))
+      : fallbackOrder;
 
     return {
       planId: def.planId,
@@ -160,6 +174,7 @@ export function normalizeGlobalSubscriptionConfig(
       tagline: String(saved.tagline ?? def.tagline).trim() || def.tagline,
       badge: String(saved.badge ?? def.badge).trim() || def.badge,
       priceMonthlyUsd: Math.max(0, Number(saved.priceMonthlyUsd ?? def.priceMonthlyUsd)),
+      priceAnnualUsd: Math.max(0, Number(saved.priceAnnualUsd ?? def.priceAnnualUsd)),
       billingIntervalLabel:
         String(saved.billingIntervalLabel ?? def.billingIntervalLabel).trim() ||
         def.billingIntervalLabel,
@@ -182,9 +197,13 @@ export function normalizeGlobalSubscriptionConfig(
           : def.unlimitedQuestions,
       unlimitedHearts:
         typeof saved.unlimitedHearts === 'boolean' ? saved.unlimitedHearts : def.unlimitedHearts,
-      features: features.length > 0 ? features : [...def.features],
+      displayOrder,
+      features,
     };
   });
+  plans.sort(
+    (a, b) => a.displayOrder - b.displayOrder || PLAN_ORDER.indexOf(a.planId) - PLAN_ORDER.indexOf(b.planId),
+  );
 
   const updatedAtRaw = doc?.updatedAt;
   const updatedAt =

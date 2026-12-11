@@ -17,6 +17,7 @@ import type {
   SaveEconomyConfigDto,
   SaveExamLevelDto,
   SaveGameSequenceDto,
+  ApplySubscriptionBenefitsDto,
   SaveGlobalSubscriptionConfigDto,
   SaveKanjiBankDto,
   SaveLeaderboardConfigDto,
@@ -28,6 +29,7 @@ import type {
   SaveReadingPracticeDto,
   SaveRolePolicyDto,
   SaveVocabularyBankDto,
+  SaveCourseDurationDto,
   SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
@@ -41,8 +43,28 @@ import type {
 export class AdminService {
   constructor(private readonly adminRepository: AdminRepository) {}
 
+  listCourseDurations() {
+    return this.adminRepository.listCourseDurations();
+  }
+
+  saveCourseDuration(dto: SaveCourseDurationDto) {
+    return this.adminRepository.saveCourseDuration(dto);
+  }
+
   getOverview(): Promise<AdminOverviewStats> {
     return this.adminRepository.getOverviewStats();
+  }
+
+  listRecentActivities(limit?: number) {
+    return this.adminRepository.listRecentActivities(limit);
+  }
+
+  getPlatformAnalytics() {
+    return this.adminRepository.getPlatformAnalytics();
+  }
+
+  getStudentDetail(userId: string) {
+    return this.adminRepository.getStudentDetail(userId);
   }
 
   listCourses() {
@@ -169,6 +191,14 @@ export class AdminService {
     return this.adminRepository.listUsers(group);
   }
 
+  listUserManagement() {
+    return this.adminRepository.listUserManagement();
+  }
+
+  approveUser(userId: string) {
+    return this.adminRepository.approveUser(userId);
+  }
+
   createUser(dto: CreateAdminUserDto) {
     return this.adminRepository.createUser(dto);
   }
@@ -179,6 +209,26 @@ export class AdminService {
 
   deleteUser(id: string) {
     return this.adminRepository.deleteUser(id);
+  }
+
+  getSystemSettings() {
+    return this.adminRepository.getSystemSettings();
+  }
+
+  saveSystemSettings(dto: {
+    platformName?: string;
+    supportEmail?: string;
+    maintenanceMode?: boolean;
+    allowRegistration?: boolean;
+    requireEmailVerification?: boolean;
+    defaultLocale?: string;
+    maxOtpAttempts?: number;
+  }) {
+    return this.adminRepository.saveSystemSettings(dto);
+  }
+
+  removeSystemUser(userId: string, confirmEmail: string, actorUserId?: string) {
+    return this.adminRepository.removeSystemUser(userId, confirmEmail, actorUserId);
   }
 
   listStudentEnrollments() {
@@ -345,11 +395,45 @@ export class AdminService {
     return this.adminRepository.saveGlobalSubscriptionConfig(dto);
   }
 
+  applySubscriptionBenefits(dto: ApplySubscriptionBenefitsDto) {
+    return this.adminRepository.applySubscriptionBenefits(dto.planId);
+  }
+
   adminManualUpdateUserSubscription(dto: AdminManualUserSubscriptionDto) {
     return this.adminRepository.adminManualUpdateUserSubscription(dto);
   }
 
   resolveSubscriptionRequest(id: string, dto: ResolveSubscriptionRequestDto) {
     return this.adminRepository.resolveSubscriptionRequest(id, dto);
+  }
+
+  listEmailCampaigns() {
+    return this.adminRepository.listEmailCampaigns();
+  }
+
+  saveEmailCampaign(dto: {
+    id?: string;
+    name: string;
+    subject: string;
+    body: string;
+    audience: 'all' | 'students' | 'free' | 'teachers';
+  }) {
+    return this.adminRepository.saveEmailCampaign(dto);
+  }
+
+  deleteEmailCampaign(id: string) {
+    return this.adminRepository.deleteEmailCampaign(id);
+  }
+
+  sendEmailCampaign(id: string, testTo?: string) {
+    return this.adminRepository.sendEmailCampaign(id, testTo);
+  }
+
+  getSocialConfig() {
+    return this.adminRepository.getSocialConfig();
+  }
+
+  saveSocialConfig(profiles: unknown, posts: unknown) {
+    return this.adminRepository.saveSocialConfig(profiles, posts);
   }
 }

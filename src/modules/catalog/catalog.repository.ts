@@ -10,7 +10,27 @@ import {
   type BuiltNotificationItem,
 } from '@/common/notifications/notification-defaults';
 import { MongoService } from '@/infrastructure/mongo/mongo.service';
+import { defaultShopProducts, normalizeShopProducts } from './shop-products';
+import {
+  normalizeGlobalSubscriptionConfig,
+  normalizePlanId,
+  type SubscriptionPlanDefinition,
+  type SubscriptionPlanId,
+} from '@/common/subscriptions/subscription-defaults';
 import { DEFAULT_COUNTRIES } from './default-countries';
+import {
+  defaultDurationPlans,
+  normalizeDurationPlans,
+  paceForPlan,
+  suggestedMonths,
+} from './course-duration';
+import { courseTimeView, type CourseTimeDay, type CourseTimeDoc } from './course-time';
+import {
+  normalizeMarketingAds,
+  normalizeSocialPosts,
+  normalizeSocialProfiles,
+} from './marketing';
+import { money, normalizePriceRules, quotePrice } from './price-discounts';
 import type { CourseSummaryDto } from './dto/course-summary.dto';
 
 @Injectable()
@@ -173,8 +193,246 @@ export class CatalogRepository {
       completedLevelNumbers: Array.isArray(d.completedLevelNumbers) ? d.completedLevelNumbers : [],
       lastLevelNumber: Number(d.lastLevelNumber ?? 1),
       xpEarned: Number(d.xpEarned ?? 0),
+      levelProgress: this.normalizeLevelProgress(d.levelProgress),
       updatedAt: d.updatedAt ? new Date(d.updatedAt as string | Date).toISOString() : '',
     }));
+  }
+
+  async listCourseBookmarks(userId: string) {
+    const safeUserId = (userId || '').trim();
+    if (!safeUserId) return [];
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('user_course_bookmarks')
+      .find({ userId: safeUserId })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return docs.map((doc) => ({
+      id: doc._id.toHexString(),
+      userId: String(doc.userId ?? ''),
+      courseId: String(doc.courseId ?? ''),
+      kind: String(doc.kind ?? 'course'),
+      title: String(doc.title ?? 'Course'),
+      description: String(doc.description ?? ''),
+      path: String(doc.path ?? '/courses'),
+      createdAt: doc.createdAt ? new Date(doc.createdAt as string | Date).toISOString() : '',
+    }));
+  }
+
+  async saveCourseBookmark(payload: {
+    userId: string;
+    courseId: string;
+    kind: string;
+    title: string;
+    description?: string;
+    path: string;
+  }) {
+    const userId = payload.userId.trim();
+    const courseId = payload.courseId.trim();
+    const kind = payload.kind.trim();
+    if (!userId || !courseId || !kind) {
+      throw new BadRequestException('Choose a course to bookmark.');
+    }
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    await db.collection('user_course_bookmarks').updateOne(
+      { userId, courseId, kind },
+      {
+        $set: {
+          userId,
+          courseId,
+          kind,
+          title: payload.title.trim() || 'Course',
+          description: (payload.description ?? '').trim(),
+          path: payload.path.trim() || '/courses',
+          updatedAt: now,
+        },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true },
+    );
+    return this.listCourseBookmarks(userId);
+  }
+
+  async removeCourseBookmark(payload: { userId: string; courseId: string; kind: string }) {
+    const userId = payload.userId.trim();
+    const courseId = payload.courseId.trim();
+    const kind = payload.kind.trim();
+    const db = await this.mongo.getDb();
+    await db.collection('user_course_bookmarks').deleteOne({ userId, courseId, kind });
+    return this.listCourseBookmarks(userId);
+  }
+
+  async getFreeCourseAccess(userId: string) {
+    const safeUserId = (userId || 'guest').trim() || 'guest';
+    const wallet = await this.getOrRefreshEconomyWallet(safeUserId);
+    const db = await this.mongo.getDb();
+    const [walletDoc, subscriptions, started] = await Promise.all([
+      db.collection('user_economy_wallets').findOne({ userId: safeUserId }),
+      db
+        .collection('user_course_subscriptions')
+        .find({ userId: safeUserId, status: 'ACTIVE' })
+        .toArray()
+        .then((rows) => rows.filter((row) => this.subscriptionIsCurrent(row.expiresAt))),
+      db
+        .collection('user_started_courses')
+        .find({ userId: safeUserId })
+        .sort({ createdAt: 1, _id: 1 })
+        .toArray(),
+    ]);
+    const subscribedCourseIds = subscriptions
+      .map((row) => String(row.subCategoryId ?? ''))
+      .filter(Boolean);
+    const durations = subscriptions.map((row) => ({
+      subCategoryId: String(row.subCategoryId ?? ''),
+      label: String(row.durationLabel ?? ''),
+      months: Number(row.durationMonths ?? 0),
+      pace: String(row.pace ?? ''),
+      expiresAt: row.expiresAt ? new Date(row.expiresAt as string | Date).toISOString() : null,
+    }));
+    const subscribed = new Set(subscribedCourseIds);
+    const planId = wallet.subscription?.planId ?? 'FREE';
+    const freeSlot = started.find((row) => !subscribed.has(String(row.subCategoryId ?? '')));
+    const todayKey = wallet.streak.todayKey;
+    const economy = await this.getGlobalEconomyConfig();
+    const amount = economy.dailyGemGiftEnabled ? economy.dailyGemGiftAmount : 0;
+    return {
+      planId,
+      unlimitedCourses: planId !== 'FREE',
+      freeCourseId: freeSlot ? String(freeSlot.subCategoryId ?? '') : null,
+      freeCourseTitle: freeSlot ? String(freeSlot.subCategoryTitle ?? 'your course') : null,
+      subscribedCourseIds,
+      durations,
+      dailyGemGift: {
+        enabled: economy.dailyGemGiftEnabled && amount > 0,
+        amount,
+        claimedToday: String(walletDoc?.lastDailyGemGiftDate ?? '') === todayKey,
+      },
+    };
+  }
+
+  private async coursePassIsActive(userId: string, subCategoryId: string) {
+    const courseId = subCategoryId.trim();
+    if (!userId || !courseId) return false;
+    const db = await this.mongo.getDb();
+    const row = await db.collection('user_course_subscriptions').findOne({
+      userId,
+      subCategoryId: courseId,
+      status: 'ACTIVE',
+    });
+    return Boolean(row && this.subscriptionIsCurrent(row.expiresAt));
+  }
+
+  private subscriptionIsCurrent(expiresAt: unknown) {
+    if (!expiresAt) return true;
+    const date = expiresAt instanceof Date ? expiresAt : new Date(String(expiresAt));
+    return Number.isNaN(date.getTime()) || date.getTime() > Date.now();
+  }
+
+  async listCourseDurationOffers(subCategoryId?: string) {
+    const db = await this.mongo.getDb();
+    const courses = await this.findPublishedSubCategories();
+    const selected = subCategoryId?.trim();
+    const targets = selected ? courses.filter((course) => course.id === selected) : courses;
+    const [levels, saved, rules] = await Promise.all([
+      db.collection('admin_exam_levels').find({ status: 'PUBLISHED' }).toArray(),
+      db.collection('admin_course_durations').find({}).toArray(),
+      this.loadPriceRules(),
+    ]);
+    const savedByCourse = new Map(saved.map((doc) => [String(doc.subCategoryId ?? ''), doc]));
+    return {
+      courses: targets.map((course) => {
+        const questionCount = levels
+          .filter((level) => String(level.subCategoryId ?? '') === course.id)
+          .reduce((sum, level) => sum + (Array.isArray(level.questions) ? level.questions.length : 0), 0);
+        const doc = savedByCourse.get(course.id);
+        const minutesPerQuestion = Math.max(1, Number(doc?.minutesPerQuestion ?? 3));
+        const minutesPerStudyDay = Math.max(1, Number(doc?.minutesPerStudyDay ?? 25));
+        const studyDaysPerWeek = Math.max(1, Number(doc?.studyDaysPerWeek ?? 5));
+        const totalMinutes = questionCount * minutesPerQuestion;
+        const plans = (doc ? normalizeDurationPlans(doc.plans) : defaultDurationPlans())
+          .filter((plan) => plan.active)
+          .map((plan) => {
+            const quote = quotePrice(plan.priceUsd, rules.get(`course:${course.id}:${plan.id}`));
+            return {
+              ...plan,
+              ...paceForPlan(questionCount, totalMinutes, plan.months),
+              listPriceUsd: quote.listPrice,
+              priceUsd: quote.salePrice,
+              discountLabel: quote.label,
+            };
+          });
+        return {
+          subCategoryId: course.id,
+          title: course.title,
+          questionCount,
+          totalMinutes,
+          suggestedMonths: suggestedMonths(
+            questionCount,
+            minutesPerQuestion,
+            minutesPerStudyDay,
+            studyDaysPerWeek,
+          ),
+          plans,
+        };
+      }),
+    };
+  }
+
+  courseIsOpen(
+    access: {
+      unlimitedCourses: boolean;
+      freeCourseId: string | null;
+      subscribedCourseIds: string[];
+    },
+    subCategoryId: string,
+  ) {
+    if (access.unlimitedCourses) return true;
+    if (access.subscribedCourseIds.includes(subCategoryId)) return true;
+    return !access.freeCourseId || access.freeCourseId === subCategoryId;
+  }
+
+  async claimDailyGemGift(userId: string, subCategoryId: string) {
+    const safeUserId = (userId || '').trim();
+    const courseId = subCategoryId.trim();
+    if (!safeUserId || !courseId) {
+      throw new BadRequestException('Choose the course before claiming the daily gems gift.');
+    }
+    const access = await this.getFreeCourseAccess(safeUserId);
+    if (!this.courseIsOpen(access, courseId)) {
+      throw new BadRequestException(
+        `The Free plan includes ${access.freeCourseTitle}. Upgrade your Knowmili plan, or buy this course on its own.`,
+      );
+    }
+    if (access.planId !== 'FREE') {
+      throw new BadRequestException('The daily gems gift is for the Free plan.');
+    }
+    const wallet = await this.getOrRefreshEconomyWallet(safeUserId);
+    const amount = access.dailyGemGift.amount;
+    if (!access.dailyGemGift.enabled || amount <= 0) {
+      throw new BadRequestException('The daily gems gift is turned off.');
+    }
+    if (access.dailyGemGift.claimedToday) {
+      return { gemsAdded: 0, alreadyClaimed: true, amount, wallet };
+    }
+    const db = await this.mongo.getDb();
+    await db.collection('user_economy_wallets').updateOne(
+      { userId: safeUserId },
+      {
+        $inc: { gems: amount },
+        $set: {
+          lastDailyGemGiftDate: wallet.streak.todayKey,
+          lastDailyGemGiftCourseId: courseId,
+          updatedAt: new Date(),
+        },
+      },
+    );
+    return {
+      gemsAdded: amount,
+      alreadyClaimed: false,
+      amount,
+      wallet: await this.getOrRefreshEconomyWallet(safeUserId),
+    };
   }
 
   async upsertUserStartedCourse(payload: {
@@ -187,7 +445,19 @@ export class CatalogRepository {
     completedLevelNumbers?: number[];
     lastLevelNumber?: number;
     xpEarned?: number;
+    levelProgress?: Array<{
+      levelNumber: number;
+      questionCount: number;
+      questionsDone: number;
+      repracticeCount: number;
+    }>;
   }) {
+    const access = await this.getFreeCourseAccess(payload.userId);
+    if (!this.courseIsOpen(access, payload.subCategoryId)) {
+      throw new BadRequestException(
+        `The Free plan includes one course: ${access.freeCourseTitle}. Upgrade your Knowmili plan, or buy this course on its own.`,
+      );
+    }
     const db = await this.mongo.getDb();
     const now = new Date();
     const doc = {
@@ -201,6 +471,9 @@ export class CatalogRepository {
       lastLevelNumber: payload.lastLevelNumber ?? 1,
       xpEarned: payload.xpEarned ?? 0,
       updatedAt: now,
+      ...(payload.levelProgress
+        ? { levelProgress: this.normalizeLevelProgress(payload.levelProgress) }
+        : {}),
     };
     await db
       .collection('user_started_courses')
@@ -210,6 +483,137 @@ export class CatalogRepository {
         { upsert: true },
       );
     return doc;
+  }
+
+  async listCourseTime(userId: string, dayKey = '') {
+    const safeUserId = (userId || '').trim();
+    const db = await this.mongo.getDb();
+    const [rows, started] = await Promise.all([
+      db.collection('user_course_time').find({ userId: safeUserId }).toArray(),
+      db.collection('user_started_courses').find({ userId: safeUserId }).toArray(),
+    ]);
+    const titles = new Map(started.map((row) => [String(row.subCategoryId ?? ''), String(row.subCategoryTitle ?? 'Course')]));
+    const now = new Date();
+    return {
+      courses: rows.map((row) => ({
+        ...courseTimeView(row as CourseTimeDoc, now, dayKey),
+        title: titles.get(String(row.subCategoryId ?? '')) || 'Course',
+      })),
+    };
+  }
+
+  async recordCourseTime(payload: {
+    userId: string;
+    subCategoryId: string;
+    action: 'enter' | 'leave' | 'heartbeat';
+    dayKey?: string;
+    finished?: boolean;
+  }) {
+    const userId = payload.userId.trim();
+    const subCategoryId = payload.subCategoryId.trim();
+    if (!userId || !subCategoryId) {
+      throw new BadRequestException('Choose a course before timing it.');
+    }
+    const dayKey = /^\d{4}-\d{2}-\d{2}$/.test(payload.dayKey ?? '')
+      ? String(payload.dayKey)
+      : new Date().toISOString().slice(0, 10);
+    const db = await this.mongo.getDb();
+    const col = db.collection('user_course_time');
+    const now = new Date();
+    const [existing, startedCourse] = await Promise.all([
+      col.findOne({ userId, subCategoryId }),
+      db.collection('user_started_courses').findOne({ userId, subCategoryId }),
+    ]);
+    const originalStart = startedCourse?.createdAt ? new Date(startedCourse.createdAt as string | Date) : null;
+    const savedStart = existing?.courseStartedAt ? new Date(existing.courseStartedAt as string | Date) : null;
+    const courseStartedAt =
+      savedStart && originalStart
+        ? new Date(Math.min(savedStart.getTime(), originalStart.getTime()))
+        : (savedStart ?? originalStart ?? now);
+    const doc: CourseTimeDoc & { days: CourseTimeDay[] } = {
+      userId,
+      subCategoryId,
+      courseStartedAt,
+      courseFinishedAt: existing?.courseFinishedAt
+        ? new Date(existing.courseFinishedAt as string | Date)
+        : null,
+      openSince: existing?.openSince ? new Date(existing.openSince as string | Date) : null,
+      lastBeatAt: existing?.lastBeatAt ? new Date(existing.lastBeatAt as string | Date) : null,
+      openDay: existing?.openDay ? String(existing.openDay) : null,
+      closedActiveMs: Math.max(0, Number(existing?.closedActiveMs ?? 0)),
+      days: Array.isArray(existing?.days) ? (existing.days as CourseTimeDay[]) : [],
+    };
+
+    const addActive = (ms: number, day: string) => {
+      if (!doc.courseFinishedAt) doc.closedActiveMs = Number(doc.closedActiveMs ?? 0) + ms;
+      const row = doc.days.find((item) => item.day === day);
+      if (row) row.activeMs = Number(row.activeMs ?? 0) + ms;
+      else doc.days.push({ day, activeMs: ms, visits: 0 });
+    };
+
+    const closeOpen = (endAt: number) => {
+      if (!doc.openSince) return;
+      const opened = new Date(doc.openSince).getTime();
+      const add = Math.max(0, endAt - opened);
+      addActive(add, doc.openDay || dayKey);
+      doc.openSince = null;
+      doc.lastBeatAt = null;
+      doc.openDay = null;
+    };
+
+    if (payload.action === 'enter') {
+      if (doc.openSince) {
+        const beat = doc.lastBeatAt ? new Date(doc.lastBeatAt).getTime() : new Date(doc.openSince).getTime();
+        closeOpen(Math.min(now.getTime(), beat + 20_000));
+      }
+      doc.openSince = now;
+      doc.lastBeatAt = now;
+      doc.openDay = dayKey;
+      const today = doc.days.find((item) => item.day === dayKey);
+      if (today) today.visits = Number(today.visits ?? 0) + 1;
+      else doc.days.push({ day: dayKey, activeMs: 0, visits: 1 });
+    } else if (payload.action === 'heartbeat') {
+      if (!doc.openSince) {
+        doc.openSince = now;
+        doc.openDay = dayKey;
+        const today = doc.days.find((item) => item.day === dayKey);
+        if (today) today.visits = Number(today.visits ?? 0) + 1;
+        else doc.days.push({ day: dayKey, activeMs: 0, visits: 1 });
+      }
+      doc.lastBeatAt = now;
+    } else {
+      closeOpen(now.getTime());
+    }
+
+    if (payload.finished && !doc.courseFinishedAt) {
+      if (doc.openSince) closeOpen(now.getTime());
+      doc.courseFinishedAt = now;
+    }
+
+    await col.updateOne(
+      { userId, subCategoryId },
+      {
+        $set: {
+          userId,
+          subCategoryId,
+          courseStartedAt: doc.courseStartedAt,
+          courseFinishedAt: doc.courseFinishedAt,
+          openSince: doc.openSince,
+          lastBeatAt: doc.lastBeatAt,
+          openDay: doc.openDay,
+          closedActiveMs: doc.closedActiveMs,
+          days: doc.days,
+          updatedAt: now,
+        },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true },
+    );
+    const started = await db.collection('user_started_courses').findOne({ userId, subCategoryId });
+    return {
+      ...courseTimeView(doc, now, dayKey),
+      title: String(started?.subCategoryTitle ?? 'Course'),
+    };
   }
 
   private normalizePathNodes(rawNodes: unknown, fallbackColor: string) {
@@ -815,6 +1219,9 @@ export class CatalogRepository {
       maxStreakFreezes: Math.max(1, Number(doc?.maxStreakFreezes ?? 2)),
       gemRewardDailyGoalMet: Math.max(0, Number(doc?.gemRewardDailyGoalMet ?? 20)),
       gemRewardStreakMilestone7: Math.max(0, Number(doc?.gemRewardStreakMilestone7 ?? 50)),
+      dailyGemGiftEnabled: doc?.dailyGemGiftEnabled !== false,
+      dailyGemGiftAmount: Math.max(0, Number(doc?.dailyGemGiftAmount ?? 20)),
+      heartsOnLevelComplete: Math.max(0, Number(doc?.heartsOnLevelComplete ?? 4)),
     };
   }
 
@@ -847,6 +1254,182 @@ export class CatalogRepository {
     return `${y}-${m}-${d}`;
   }
 
+  private static readonly FREE_HEART_INTERVAL_MS = 3 * 60 * 60 * 1000;
+  private static readonly FREE_HEART_HOLD_MS = 24 * 60 * 60 * 1000;
+
+  private settleFreeHearts(input: {
+    hearts: number;
+    maxHearts: number;
+    active: boolean;
+    hold: Date | null;
+    anchor: Date | null;
+    emptyCount: number;
+    emptyDate: string;
+    todayKey: string;
+    now: Date;
+  }) {
+    const interval = CatalogRepository.FREE_HEART_INTERVAL_MS;
+    let hearts = input.hearts;
+    let active = input.active;
+    let hold = input.hold;
+    let anchor = input.anchor;
+    let emptyCount = input.emptyCount;
+    let emptyDate = input.emptyDate;
+    const max = input.maxHearts;
+    const nowMs = input.now.getTime();
+    let dirty = false;
+
+    if (hearts >= max) {
+      if (anchor || active || hold) dirty = true;
+      return {
+        hearts,
+        active: false,
+        hold: null as Date | null,
+        anchor: null as Date | null,
+        emptyCount,
+        emptyDate,
+        dirty,
+        nextHeartInSeconds: 0,
+        heartRegen: 'idle' as const,
+      };
+    }
+
+    if (hold && hold.getTime() > nowMs) {
+      if (anchor || active) dirty = true;
+      return {
+        hearts,
+        active: false,
+        hold,
+        anchor: null as Date | null,
+        emptyCount,
+        emptyDate,
+        dirty,
+        nextHeartInSeconds: Math.max(1, Math.ceil((hold.getTime() - nowMs) / 1000)),
+        heartRegen: 'wait_1_day' as const,
+      };
+    }
+
+    if (hold && hold.getTime() <= nowMs) {
+      const holdEnded = hold.getTime();
+      const elapsed = nowMs - holdEnded;
+      const steps = 1 + Math.floor(elapsed / interval);
+      hearts = Math.min(max, hearts + steps);
+      hold = null;
+      active = hearts < max;
+      anchor = hearts >= max ? null : new Date(holdEnded + (steps - 1) * interval);
+      dirty = true;
+    } else if (active) {
+      if (!anchor) {
+        anchor = input.now;
+        dirty = true;
+      } else {
+        const elapsed = nowMs - anchor.getTime();
+        if (elapsed >= interval) {
+          const gained = Math.floor(elapsed / interval);
+          hearts = Math.min(max, hearts + gained);
+          anchor = hearts >= max ? null : new Date(anchor.getTime() + gained * interval);
+          active = hearts < max;
+          dirty = true;
+        }
+      }
+    } else if (hearts === 0) {
+      active = true;
+      anchor = input.now;
+      if (emptyDate !== input.todayKey) {
+        emptyCount = 1;
+        emptyDate = input.todayKey;
+      }
+      dirty = true;
+    } else if (anchor) {
+      anchor = null;
+      dirty = true;
+    }
+
+    if (hearts >= max) {
+      active = false;
+      anchor = null;
+      hold = null;
+    }
+
+    const nextHeartInSeconds =
+      hearts >= max || !active || !anchor
+        ? 0
+        : Math.max(1, Math.ceil((interval - (nowMs - anchor.getTime())) / 1000));
+
+    return {
+      hearts,
+      active,
+      hold,
+      anchor,
+      emptyCount,
+      emptyDate,
+      dirty,
+      nextHeartInSeconds,
+      heartRegen: active ? ('every_3h' as const) : ('idle' as const),
+    };
+  }
+
+  private freeHeartLossFields(
+    doc: Record<string, unknown> | null | undefined,
+    currentHearts: number,
+    nextHearts: number,
+    now: Date,
+  ) {
+    if (currentHearts <= 0 || nextHearts > 0) {
+      return {
+        hearts: nextHearts,
+        lastRefillAnchorAt: doc?.heartRegenActive ? (doc.lastRefillAnchorAt ?? null) : null,
+      };
+    }
+    const today = this.formatLocalDateKey(now);
+    const prevDate = String(doc?.heartEmptyCountDate ?? '');
+    const prevCount = prevDate === today ? Math.max(0, Number(doc?.heartEmptyCount ?? 0)) : 0;
+    const count = prevCount + 1;
+    const existingHold = doc?.heartRegenHoldUntil
+      ? new Date(doc.heartRegenHoldUntil as string | Date)
+      : null;
+    const holdStillRunning = Boolean(existingHold && existingHold.getTime() > now.getTime());
+    if (count >= 2 || holdStillRunning) {
+      return {
+        hearts: 0,
+        heartEmptyCount: count,
+        heartEmptyCountDate: today,
+        heartRegenActive: false,
+        heartRegenHoldUntil: holdStillRunning
+          ? existingHold
+          : new Date(now.getTime() + CatalogRepository.FREE_HEART_HOLD_MS),
+        lastRefillAnchorAt: null,
+      };
+    }
+    return {
+      hearts: 0,
+      heartEmptyCount: count,
+      heartEmptyCountDate: today,
+      heartRegenActive: true,
+      heartRegenHoldUntil: null,
+      lastRefillAnchorAt: now,
+    };
+  }
+
+  private freeHeartGrantFields(
+    nextHearts: number,
+    maxHearts: number,
+    doc: Record<string, unknown> | null | undefined,
+  ) {
+    if (nextHearts >= maxHearts) {
+      return {
+        hearts: nextHearts,
+        lastRefillAnchorAt: null,
+        heartRegenActive: false,
+        heartRegenHoldUntil: null,
+      };
+    }
+    return {
+      hearts: nextHearts,
+      lastRefillAnchorAt: doc?.heartRegenActive ? (doc.lastRefillAnchorAt ?? null) : null,
+    };
+  }
+
   async getOrRefreshEconomyWallet(rawUserId: string) {
     const userId = (rawUserId || 'guest').trim() || 'guest';
     const db = await this.mongo.getDb();
@@ -872,6 +1455,7 @@ export class CatalogRepository {
         activeDates: [] as string[],
         frozenDates: [] as string[],
         dailyXpByDate: {} as Record<string, number>,
+        dailyCompletionsByDate: {} as Record<string, number>,
         dailyGoalTier: 'REGULAR',
         dailyGoalXp: 20,
         dailyGoalRewardedDates: [] as string[],
@@ -916,6 +1500,14 @@ export class CatalogRepository {
     for (const [k, v] of Object.entries(rawDailyXp)) {
       dailyXpByDate[k] = Math.max(0, Number(v ?? 0));
     }
+    const rawDailyCompletions =
+      doc?.dailyCompletionsByDate && typeof doc.dailyCompletionsByDate === 'object'
+        ? (doc.dailyCompletionsByDate as Record<string, unknown>)
+        : {};
+    const dailyCompletionsByDate: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawDailyCompletions)) {
+      dailyCompletionsByDate[k] = Math.max(0, Number(v ?? 0));
+    }
     const rawTier = String(doc?.dailyGoalTier ?? 'REGULAR').toUpperCase();
     const dailyGoalTier: 'CASUAL' | 'REGULAR' | 'SERIOUS' | 'INTENSE' =
       rawTier === 'CASUAL' || rawTier === 'SERIOUS' || rawTier === 'INTENSE'
@@ -925,25 +1517,60 @@ export class CatalogRepository {
 
     const intervalMs = config.refillMinutesPerHeart * 60 * 1000;
     let dirty = false;
+    const subscription = await this.ensureSubscriptionWallet(
+      userId,
+      doc as Record<string, unknown> | null,
+      todayKey,
+      now,
+    );
+    const unlimitedByPlan = Boolean(subscription.unlimitedHearts);
+    const freeLimited = subscription.planId === 'FREE' && !unlimitedByPlan && !hasUnlimitedHearts;
+    let heartRegenActive = Boolean(doc?.heartRegenActive);
+    let heartRegenHoldUntil: Date | null = doc?.heartRegenHoldUntil
+      ? new Date(doc.heartRegenHoldUntil as string | Date)
+      : null;
+    let heartEmptyCount = Math.max(0, Number(doc?.heartEmptyCount ?? 0));
+    let heartEmptyCountDate = String(doc?.heartEmptyCountDate ?? '');
+    let nextHeartInSeconds = 0;
+    let heartRegen: 'every_3h' | 'wait_1_day' | 'idle' = 'idle';
 
-    if (hearts >= config.maxHearts) {
+    if (freeLimited) {
+      const settled = this.settleFreeHearts({
+        hearts,
+        maxHearts: Math.min(5, config.maxHearts),
+        active: heartRegenActive,
+        hold: heartRegenHoldUntil,
+        anchor,
+        emptyCount: heartEmptyCount,
+        emptyDate: heartEmptyCountDate,
+        todayKey,
+        now,
+      });
+      hearts = settled.hearts;
+      anchor = settled.anchor;
+      heartRegenActive = settled.active;
+      heartRegenHoldUntil = settled.hold;
+      heartEmptyCount = settled.emptyCount;
+      heartEmptyCountDate = settled.emptyDate;
+      nextHeartInSeconds = settled.nextHeartInSeconds;
+      heartRegen = settled.heartRegen;
+      if (settled.dirty) dirty = true;
+    } else if (hearts >= config.maxHearts) {
       if (anchor !== null) {
         anchor = null;
         dirty = true;
       }
+    } else if (!anchor) {
+      anchor = now;
+      dirty = true;
     } else {
-      if (!anchor) {
-        anchor = now;
+      const elapsedMs = now.getTime() - anchor.getTime();
+      if (elapsedMs >= intervalMs) {
+        const gained = Math.floor(elapsedMs / intervalMs);
+        hearts = Math.min(config.maxHearts, hearts + gained);
+        anchor =
+          hearts >= config.maxHearts ? null : new Date(anchor.getTime() + gained * intervalMs);
         dirty = true;
-      } else {
-        const elapsedMs = now.getTime() - anchor.getTime();
-        if (elapsedMs >= intervalMs) {
-          const gained = Math.floor(elapsedMs / intervalMs);
-          hearts = Math.min(config.maxHearts, hearts + gained);
-          anchor =
-            hearts >= config.maxHearts ? null : new Date(anchor.getTime() + gained * intervalMs);
-          dirty = true;
-        }
       }
     }
 
@@ -982,6 +1609,14 @@ export class CatalogRepository {
           $set: {
             hearts,
             lastRefillAnchorAt: anchor,
+            ...(freeLimited
+              ? {
+                  heartRegenActive,
+                  heartRegenHoldUntil,
+                  heartEmptyCount,
+                  heartEmptyCountDate,
+                }
+              : {}),
             currentStreak,
             longestStreak,
             streakFreezes,
@@ -992,10 +1627,12 @@ export class CatalogRepository {
       );
     }
 
-    const nextHeartInSeconds =
-      hearts >= config.maxHearts || !anchor
-        ? 0
-        : Math.max(1, Math.ceil((intervalMs - (now.getTime() - anchor.getTime())) / 1000));
+    if (!freeLimited) {
+      nextHeartInSeconds =
+        hearts >= config.maxHearts || !anchor
+          ? 0
+          : Math.max(1, Math.ceil((intervalMs - (now.getTime() - anchor.getTime())) / 1000));
+    }
 
     const mistakesCount = await mistakesCol.countDocuments({
       userId,
@@ -1003,20 +1640,23 @@ export class CatalogRepository {
     });
 
     const todayXp = dailyXpByDate[todayKey] ?? 0;
+    const todayCompletions = dailyCompletionsByDate[todayKey] ?? 0;
     const completedToday = activeDates.includes(todayKey);
     const frozenYesterday = frozenDates.includes(yesterdayKey);
     const dailyGoalMetToday = todayXp >= dailyGoalXp;
+    const effectiveUnlimitedHearts = hasUnlimitedHearts || unlimitedByPlan;
 
     return {
       userId,
-      hearts: hasUnlimitedHearts ? config.maxHearts : hearts,
+      hearts: effectiveUnlimitedHearts ? config.maxHearts : hearts,
       rawHearts: hearts,
       maxHearts: config.maxHearts,
       gems,
-      hasUnlimitedHearts,
+      hasUnlimitedHearts: effectiveUnlimitedHearts,
       unlimitedHeartsUntil:
         hasUnlimitedHearts && unlimitedUntil ? unlimitedUntil.toISOString() : null,
       nextHeartInSeconds,
+      heartRegen,
       mistakesCount,
       streak: {
         currentStreak,
@@ -1027,6 +1667,8 @@ export class CatalogRepository {
         maxStreakFreezes: config.maxStreakFreezes,
         todayKey,
         todayXp,
+        todayCompletions,
+        dailyCompletionsByDate,
         dailyGoalTier,
         dailyGoalXp,
         dailyGoalMetToday,
@@ -1035,6 +1677,7 @@ export class CatalogRepository {
         dailyXpByDate,
       },
       config,
+      subscription,
     };
   }
 
@@ -1184,7 +1827,18 @@ export class CatalogRepository {
       }
     }
 
+    const coveredByCourse = await this.coursePassIsActive(
+      userId,
+      String(payload.mistake?.subCategoryId ?? ''),
+    );
+    const finishedLevel = await this.levelAlreadyFinished(
+      userId,
+      String(payload.mistake?.subCategoryId ?? ''),
+      Number(payload.mistake?.levelNumber ?? 0),
+    );
     const shouldDeductHeart =
+      !finishedLevel &&
+      !coveredByCourse &&
       !wallet.hasUnlimitedHearts &&
       (!isReplayPhase || wrongCfg.deductHeartDuringReplay);
 
@@ -1193,17 +1847,30 @@ export class CatalogRepository {
       const currentDoc = await walletsCol.findOne({ userId });
       const currentHearts = Math.max(0, Number(currentDoc?.hearts ?? wallet.rawHearts));
       const nextHearts = Math.max(0, currentHearts - 1);
-      const existingAnchor = currentDoc?.lastRefillAnchorAt
-        ? new Date(currentDoc.lastRefillAnchorAt as string | Date)
-        : null;
-      const nextAnchor = nextHearts < wallet.maxHearts ? (existingAnchor ?? now) : null;
+      const freeLimited =
+        wallet.subscription?.planId === 'FREE' && !wallet.hasUnlimitedHearts;
+      const heartFields = freeLimited
+        ? this.freeHeartLossFields(
+            currentDoc as Record<string, unknown> | null,
+            currentHearts,
+            nextHearts,
+            now,
+          )
+        : {
+            hearts: nextHearts,
+            lastRefillAnchorAt:
+              nextHearts < wallet.maxHearts
+                ? currentDoc?.lastRefillAnchorAt
+                  ? new Date(currentDoc.lastRefillAnchorAt as string | Date)
+                  : now
+                : null,
+          };
 
       await walletsCol.updateOne(
         { userId },
         {
           $set: {
-            hearts: nextHearts,
-            lastRefillAnchorAt: nextAnchor,
+            ...heartFields,
             updatedAt: now,
           },
         },
@@ -1304,15 +1971,24 @@ export class CatalogRepository {
       throw new BadRequestException('Unsupported shop item.');
     }
 
+    const freeLimited = wallet.subscription?.planId === 'FREE' && !wallet.hasUnlimitedHearts;
+    const heartDoc = freeLimited
+      ? await db.collection('user_economy_wallets').findOne({ userId })
+      : null;
     await db.collection('user_economy_wallets').updateOne(
       { userId },
       {
         $set: {
-          hearts: nextHearts,
           gems: Math.max(0, wallet.gems - cost),
-          lastRefillAnchorAt: nextAnchor,
           unlimitedHeartsUntil: nextUnlimitedUntil,
           updatedAt: now,
+          ...(freeLimited
+            ? this.freeHeartGrantFields(
+                nextHearts,
+                config.maxHearts,
+                heartDoc as Record<string, unknown> | null,
+              )
+            : { hearts: nextHearts, lastRefillAnchorAt: nextAnchor }),
         },
       },
     );
@@ -1333,6 +2009,8 @@ export class CatalogRepository {
     const xpToAdd = Math.max(1, Math.round(Number(payload.xpEarned) || 10));
     const dailyXpByDate = { ...wallet.streak.dailyXpByDate };
     dailyXpByDate[todayKey] = (dailyXpByDate[todayKey] ?? 0) + xpToAdd;
+    const dailyCompletionsByDate = { ...(wallet.streak.dailyCompletionsByDate ?? {}) };
+    dailyCompletionsByDate[todayKey] = (dailyCompletionsByDate[todayKey] ?? 0) + 1;
 
     let activeDates = [...wallet.streak.activeDates];
     let frozenDates = wallet.streak.frozenDates.filter((d) => d !== todayKey);
@@ -1373,6 +2051,7 @@ export class CatalogRepository {
           currentStreak,
           longestStreak,
           dailyXpByDate,
+          dailyCompletionsByDate,
           dailyGoalRewardedDates: rewardedDates,
           updatedAt: now,
         },
@@ -1434,6 +2113,7 @@ export class CatalogRepository {
       return {
         wallet,
         gemsAdded: 0,
+        heartsAdded: 0,
         alreadyClaimed: true,
       };
     }
@@ -1454,9 +2134,28 @@ export class CatalogRepository {
       defaultXp = 15;
     }
 
+    const grantLevelHearts =
+      payload.reason === 'LESSON_COMPLETE' || payload.reason === 'PERFECT_LESSON';
+    const heartsReward = grantLevelHearts ? Math.max(0, Number(config.heartsOnLevelComplete ?? 4)) : 0;
+    const currentHearts = Math.max(0, Number(doc?.hearts ?? wallet.rawHearts));
+    const nextHearts = Math.min(config.maxHearts, currentHearts + heartsReward);
+    const heartsAdded = nextHearts - currentHearts;
+
+    const freeLimited = wallet.subscription?.planId === 'FREE' && !wallet.hasUnlimitedHearts;
     const updateDoc: Record<string, unknown> = {
       $inc: { gems: gemsToAdd },
-      $set: { updatedAt: new Date() },
+      $set: {
+        updatedAt: new Date(),
+        ...(heartsAdded > 0
+          ? freeLimited
+            ? this.freeHeartGrantFields(nextHearts, config.maxHearts, doc as Record<string, unknown> | null)
+            : {
+                hearts: nextHearts,
+                lastRefillAnchorAt:
+                  nextHearts >= config.maxHearts ? null : (doc?.lastRefillAnchorAt ?? new Date()),
+              }
+          : {}),
+      },
     };
     if (payload.claimKey) {
       updateDoc.$addToSet = { claimedKeys: payload.claimKey };
@@ -1478,6 +2177,7 @@ export class CatalogRepository {
     return {
       wallet: updatedWallet,
       gemsAdded: gemsToAdd + streakResultBonus,
+      heartsAdded,
       alreadyClaimed: false,
     };
   }
@@ -1659,17 +2359,22 @@ export class CatalogRepository {
     const walletsCol = db.collection('user_economy_wallets');
     const doc = await walletsCol.findOne({ userId });
     const nextHearts = Math.min(config.maxHearts, wallet.rawHearts + 1);
+    const freeLimited = wallet.subscription?.planId === 'FREE' && !wallet.hasUnlimitedHearts;
     const existingAnchor = doc?.lastRefillAnchorAt
       ? new Date(doc.lastRefillAnchorAt as string | Date)
       : now;
-    const nextAnchor = nextHearts >= config.maxHearts ? null : existingAnchor;
+    const heartFields = freeLimited
+      ? this.freeHeartGrantFields(nextHearts, config.maxHearts, doc as Record<string, unknown> | null)
+      : {
+          hearts: nextHearts,
+          lastRefillAnchorAt: nextHearts >= config.maxHearts ? null : existingAnchor,
+        };
 
     await walletsCol.updateOne(
       { userId },
       {
         $set: {
-          hearts: nextHearts,
-          lastRefillAnchorAt: nextAnchor,
+          ...heartFields,
           updatedAt: now,
         },
         $inc: { gems: 5 },
@@ -2556,5 +3261,1052 @@ export class CatalogRepository {
     }
 
     return this.getUserNotificationsFeed(userId);
+  }
+
+  async getPublicSubscriptionPlans() {
+    const config = await this.readSubscriptionConfig();
+    const rules = await this.loadPriceRules();
+    return {
+      ...config,
+      plans: config.plans.map((plan) => {
+        const month = quotePrice(plan.priceMonthlyUsd, rules.get(`plan:${plan.planId}:month`));
+        const year = quotePrice(plan.priceAnnualUsd, rules.get(`plan:${plan.planId}:year`));
+        return {
+          ...plan,
+          listPriceMonthlyUsd: month.listPrice,
+          listPriceAnnualUsd: year.listPrice,
+          priceMonthlyUsd: month.salePrice,
+          priceAnnualUsd: year.salePrice,
+          discountLabel: month.label || year.label,
+        };
+      }),
+    };
+  }
+
+  private async readSubscriptionConfig() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_subscription_config').findOne({ key: 'GLOBAL' });
+    return normalizeGlobalSubscriptionConfig(doc as Record<string, unknown> | null);
+  }
+
+  private async loadPriceRules() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_price_discounts').findOne({ key: 'GLOBAL' });
+    return new Map(normalizePriceRules(doc?.rules).map((rule) => [rule.id, rule]));
+  }
+
+  private async ensureSubscriptionWallet(
+    userId: string,
+    doc: Record<string, unknown> | null | undefined,
+    todayKey: string,
+    now: Date,
+  ) {
+    const db = await this.mongo.getDb();
+    const cfgDoc = await db.collection('admin_subscription_config').findOne({ key: 'GLOBAL' });
+    const config = normalizeGlobalSubscriptionConfig(cfgDoc as Record<string, unknown> | null);
+    const freePlan = config.plans.find((p) => p.planId === 'FREE') ?? config.plans[0]!;
+    const initialized = Boolean(doc?.subscriptionInitialized);
+    let planId: SubscriptionPlanId = normalizePlanId(doc?.planId, 'FREE');
+    let plan: SubscriptionPlanDefinition =
+      config.plans.find((p) => p.planId === planId) ?? freePlan;
+    let diamonds = Math.max(0, Math.round(Number(doc?.diamonds ?? 0)));
+    let freeQuestionsRemaining = Math.max(
+      0,
+      Math.round(Number(doc?.freeQuestionsRemaining ?? 0)),
+    );
+    let lastDaily = doc?.lastDailyDiamondsDate ? String(doc.lastDailyDiamondsDate) : '';
+    let dailyDiamondsGranted = 0;
+    let dirty = false;
+
+    if (!initialized) {
+      planId = 'FREE';
+      plan = freePlan;
+      diamonds = freePlan.welcomeDiamonds;
+      freeQuestionsRemaining = freePlan.welcomeFreeQuestions;
+      lastDaily = todayKey;
+      dirty = true;
+    } else if (lastDaily !== todayKey) {
+      diamonds += plan.dailyDiamonds;
+      dailyDiamondsGranted = plan.dailyDiamonds;
+      lastDaily = todayKey;
+      dirty = true;
+    }
+
+    if (dirty) {
+      await db.collection('user_economy_wallets').updateOne(
+        { userId },
+        {
+          $set: {
+            planId,
+            diamonds,
+            freeQuestionsRemaining,
+            lastDailyDiamondsDate: lastDaily,
+            subscriptionInitialized: true,
+            subscriptionUpdatedAt: now,
+            updatedAt: now,
+          },
+        },
+      );
+    }
+
+    return {
+      planId,
+      planName: plan.name,
+      priceMonthlyUsd: plan.priceMonthlyUsd,
+      diamonds,
+      freeQuestionsRemaining,
+      diamondCostPerQuestion: plan.diamondCostPerQuestion,
+      dailyDiamonds: plan.dailyDiamonds,
+      welcomeDiamonds: plan.welcomeDiamonds,
+      welcomeFreeQuestions: plan.welcomeFreeQuestions,
+      unlimitedQuestions: plan.unlimitedQuestions,
+      unlimitedHearts: plan.unlimitedHearts,
+      enforceDiamondQuestionCost: config.enforceDiamondQuestionCost,
+      chargeDiamondsOnMistakeReplay: config.chargeDiamondsOnMistakeReplay,
+      allowInstantStudentPlanSwitch: config.allowInstantStudentPlanSwitch,
+      totalQuestionsAnswered: Math.max(0, Math.round(Number(doc?.totalQuestionsAnswered ?? 0))),
+      lastDailyDiamondsDate: lastDaily || null,
+      dailyDiamondsGranted,
+    };
+  }
+
+  private normalizeLevelProgress(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    return value
+      .map((item) => {
+        const row = item as Record<string, unknown>;
+        return {
+          levelNumber: Math.max(1, Math.round(Number(row.levelNumber ?? 0))),
+          questionCount: Math.max(0, Math.round(Number(row.questionCount ?? 0))),
+          questionsDone: Math.max(0, Math.round(Number(row.questionsDone ?? 0))),
+          repracticeCount: Math.max(0, Math.round(Number(row.repracticeCount ?? 0))),
+        };
+      })
+      .filter((item) => item.levelNumber > 0);
+  }
+
+  private async levelAlreadyFinished(userId: string, subCategoryId: string, levelNumber: number) {
+    const courseId = subCategoryId.trim();
+    if (!userId || !courseId || !Number.isFinite(levelNumber) || levelNumber < 1) return false;
+    const db = await this.mongo.getDb();
+    const row = await db.collection('user_started_courses').findOne({ userId, subCategoryId: courseId });
+    const done = Array.isArray(row?.completedLevelNumbers)
+      ? row.completedLevelNumbers.map((item) => Number(item))
+      : [];
+    return done.includes(levelNumber);
+  }
+
+  async spendQuestionDiamonds(
+    rawUserId: string,
+    isReplayPhase = false,
+    subCategoryId = '',
+    levelNumber = 0,
+  ) {
+    const userId = (rawUserId || 'guest').trim() || 'guest';
+    const wallet = await this.getOrRefreshEconomyWallet(userId);
+    const sub = wallet.subscription;
+    const db = await this.mongo.getDb();
+    const walletsCol = db.collection('user_economy_wallets');
+    const now = new Date();
+    const lessonFreeTime = await this.lessonFreePassIsActive(userId, subCategoryId, levelNumber);
+    const gemCost = lessonFreeTime ? 0 : 5;
+    const freshWallet = async () => this.getOrRefreshEconomyWallet(userId);
+    const repractice = await this.levelAlreadyFinished(userId, subCategoryId, levelNumber);
+    if (repractice) {
+      return {
+        allowed: true,
+        chargedDiamonds: 0,
+        chargedGems: 0,
+        usedFreeQuestion: false,
+        coveredByCourse: false,
+        repractice: true,
+        wallet: await freshWallet(),
+      };
+    }
+
+    const coveredByCourse = await this.coursePassIsActive(userId, subCategoryId);
+    if (coveredByCourse) {
+      await walletsCol.updateOne(
+        { userId },
+        { $inc: { totalQuestionsAnswered: 1 }, $set: { updatedAt: now } },
+      );
+      return {
+        allowed: true,
+        chargedDiamonds: 0,
+        chargedGems: 0,
+        usedFreeQuestion: false,
+        coveredByCourse: true,
+        repractice: false,
+        wallet: await freshWallet(),
+      };
+    }
+
+    const takeGems = async (filter: Record<string, unknown>, extraInc: Record<string, number>) =>
+      walletsCol.findOneAndUpdate(
+        { userId, ...(gemCost > 0 ? { gems: { $gte: gemCost } } : {}), ...filter },
+        {
+          $inc: {
+            ...(gemCost > 0 ? { gems: -gemCost } : {}),
+            totalQuestionsAnswered: 1,
+            ...extraInc,
+          },
+          $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+      );
+
+    const skipCharge =
+      !sub.enforceDiamondQuestionCost ||
+      (isReplayPhase && !sub.chargeDiamondsOnMistakeReplay) ||
+      sub.unlimitedQuestions ||
+      sub.diamondCostPerQuestion <= 0;
+
+    if (skipCharge) {
+      const spent = await takeGems({}, {});
+      if (!spent) {
+        throw new BadRequestException(
+          `Each question costs ${gemCost} Gems. You have ${wallet.gems} Gems.`,
+        );
+      }
+      return {
+        allowed: true,
+        chargedDiamonds: 0,
+        chargedGems: gemCost,
+        usedFreeQuestion: false,
+        coveredByCourse: false,
+        repractice: false,
+        lessonFreeTime,
+        wallet: await freshWallet(),
+      };
+    }
+
+    const freeSpend = await takeGems({ freeQuestionsRemaining: { $gt: 0 } }, { freeQuestionsRemaining: -1 });
+    if (freeSpend) {
+      return {
+        allowed: true,
+        chargedDiamonds: 0,
+        chargedGems: gemCost,
+        usedFreeQuestion: true,
+        coveredByCourse: false,
+        repractice: false,
+        lessonFreeTime,
+        wallet: await freshWallet(),
+      };
+    }
+
+    const paidSpend = await takeGems(
+      { diamonds: { $gte: sub.diamondCostPerQuestion } },
+      { diamonds: -sub.diamondCostPerQuestion },
+    );
+    if (paidSpend) {
+      return {
+        allowed: true,
+        chargedDiamonds: sub.diamondCostPerQuestion,
+        chargedGems: gemCost,
+        usedFreeQuestion: false,
+        coveredByCourse: false,
+        repractice: false,
+        lessonFreeTime,
+        wallet: await freshWallet(),
+      };
+    }
+
+    if (gemCost > 0 && wallet.gems < gemCost) {
+      throw new BadRequestException(
+        `Each question costs ${gemCost} Gems. You have ${wallet.gems} Gems.`,
+      );
+    }
+    throw new BadRequestException(
+      `Not enough Diamonds. This question costs ${sub.diamondCostPerQuestion} Diamonds and ${gemCost} Gems. You have ${sub.diamonds} Diamonds and ${sub.freeQuestionsRemaining} welcome questions left.`,
+    );
+  }
+
+  async requestStudentPlanChange(rawUserId: string, rawPlanId: string) {
+    const userId = rawUserId.trim();
+    if (!ObjectId.isValid(userId)) {
+      throw new BadRequestException('Sign in with a student account to change plans.');
+    }
+    const db = await this.mongo.getDb();
+    const userDoc = await db.collection('users').findOne({ _id: new ObjectId(userId) });
+    if (!userDoc) {
+      throw new BadRequestException('Student account not found.');
+    }
+
+    const config = await this.getPublicSubscriptionPlans();
+    const nextPlanId = normalizePlanId(rawPlanId, 'FREE');
+    const target = config.plans.find((p) => p.planId === nextPlanId) ?? config.plans[0]!;
+    if (!target.isActive) {
+      throw new BadRequestException(`${target.name} is not available right now.`);
+    }
+
+    const wallet = await this.getOrRefreshEconomyWallet(userId);
+    const prevPlanId = wallet.subscription.planId;
+    if (prevPlanId === nextPlanId) {
+      return { status: 'UNCHANGED' as const, wallet };
+    }
+
+    const now = new Date();
+    const prevPlan = config.plans.find((p) => p.planId === prevPlanId);
+    const listMonthlyOf = (item?: { listPriceMonthlyUsd?: number; priceMonthlyUsd?: number }) =>
+      Number(item?.listPriceMonthlyUsd ?? item?.priceMonthlyUsd ?? 0);
+    const upgrading = listMonthlyOf(target) > listMonthlyOf(prevPlan);
+
+    if (!config.allowInstantStudentPlanSwitch) {
+      await db.collection('subscription_ledger').insertOne({
+        userId,
+        displayName: String(userDoc.displayName || userDoc.email || 'Student'),
+        email: String(userDoc.email ?? ''),
+        fromPlanId: prevPlanId,
+        toPlanId: nextPlanId,
+        status: 'PENDING',
+        actor: 'STUDENT',
+        note: `Student requested ${target.name}`,
+        diamondsGranted: 0,
+        freeQuestionsGranted: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return {
+        status: 'PENDING' as const,
+        wallet: await this.getOrRefreshEconomyWallet(userId),
+      };
+    }
+
+    const grantDiamonds = upgrading ? target.welcomeDiamonds : 0;
+    const grantFree = upgrading ? target.welcomeFreeQuestions : 0;
+    await db.collection('user_economy_wallets').updateOne(
+      { userId },
+      {
+        $set: {
+          planId: nextPlanId,
+          subscriptionInitialized: true,
+          subscriptionUpdatedAt: now,
+          updatedAt: now,
+        },
+        $inc: {
+          diamonds: grantDiamonds,
+          freeQuestionsRemaining: grantFree,
+        },
+      },
+    );
+    await db.collection('subscription_ledger').insertOne({
+      userId,
+      displayName: String(userDoc.displayName || userDoc.email || 'Student'),
+      email: String(userDoc.email ?? ''),
+      fromPlanId: prevPlanId,
+      toPlanId: nextPlanId,
+      status: 'ACTIVE',
+      actor: 'STUDENT',
+      note: `Student switched to ${target.name}`,
+      diamondsGranted: grantDiamonds,
+      freeQuestionsGranted: grantFree,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return {
+      status: 'ACTIVE' as const,
+      wallet: await this.getOrRefreshEconomyWallet(userId),
+    };
+  }
+
+  async listCourseSubscriptions(rawUserId: string) {
+    const userId = (rawUserId || '').trim();
+    const db = await this.mongo.getDb();
+    const docs = userId
+      ? (await db.collection('user_course_subscriptions').find({ userId, status: 'ACTIVE' }).toArray()).filter(
+          (row) => this.subscriptionIsCurrent(row.expiresAt),
+        )
+      : [];
+    return {
+      monthlyUsd: 6.99,
+      annualUsd: 59.9,
+      items: docs.map((doc) => ({
+        subCategoryId: String(doc.subCategoryId ?? ''),
+        title: String(doc.title ?? ''),
+        levelAccess: 'SEPARATE' as const,
+        durationLabel: String(doc.durationLabel ?? ''),
+        durationMonths: Number(doc.durationMonths ?? 0),
+        expiresAt: doc.expiresAt ? new Date(doc.expiresAt as string | Date).toISOString() : null,
+      })),
+    };
+  }
+
+  async completeCardCheckout(payload: {
+    userId: string;
+    kind?: string;
+    planId?: string;
+    billing: string;
+    subCategoryId?: string;
+    durationPlanId?: string;
+    cardholderName: string;
+    cardNumber: string;
+    expiry: string;
+    cvc: string;
+  }) {
+    const userId = payload.userId.trim();
+    if (!ObjectId.isValid(userId)) {
+      throw new BadRequestException('Sign in to complete payment.');
+    }
+    const digits = payload.cardNumber.replace(/\D/g, '');
+    if (digits.length < 13 || digits.length > 19 || !this.cardNumberIsValid(digits)) {
+      throw new BadRequestException('Check the card number and try again.');
+    }
+    if (digits === '4000000000000002') {
+      throw new BadRequestException('Your card was declined. Try a different card.');
+    }
+    const expiryMatch = payload.expiry.trim().match(/^(\d{2})\s*\/\s*(\d{2})$/);
+    if (!expiryMatch) {
+      throw new BadRequestException('Enter the expiry as MM/YY.');
+    }
+    const expMonth = Number(expiryMatch[1]);
+    const expYear = 2000 + Number(expiryMatch[2]);
+    const now = new Date();
+    const expired =
+      expMonth < 1 ||
+      expMonth > 12 ||
+      expYear < now.getFullYear() ||
+      (expYear === now.getFullYear() && expMonth < now.getMonth() + 1);
+    if (expired) {
+      throw new BadRequestException('This card is expired.');
+    }
+    if (!/^\d{3,4}$/.test(payload.cvc.trim())) {
+      throw new BadRequestException('Enter the 3-digit security code.');
+    }
+    const cardholderName = payload.cardholderName.trim();
+    if (cardholderName.length < 2) {
+      throw new BadRequestException('Enter the name on the card.');
+    }
+
+    const db = await this.mongo.getDb();
+    const userDoc = await db.collection('users').findOne({ _id: new ObjectId(userId) });
+    if (!userDoc) {
+      throw new BadRequestException('Student account not found.');
+    }
+
+    const kind = payload.kind === 'course' ? 'course' : 'knowmili';
+    const billing = payload.billing === 'year' ? 'year' : 'month';
+    const last4 = digits.slice(-4);
+    const brand = this.cardBrand(digits);
+    const receiptId = new ObjectId();
+    const courses = await this.findPublishedSubCategories();
+
+    if (kind === 'course') {
+      const course = courses.find((item) => item.id === String(payload.subCategoryId ?? '').trim());
+      if (!course) {
+        throw new BadRequestException('Choose a course before paying.');
+      }
+      const offers = await this.listCourseDurationOffers(course.id);
+      const offer = offers.courses[0];
+      const duration =
+        offer?.plans.find((plan) => plan.id === String(payload.durationPlanId ?? '')) ??
+        offer?.plans[0];
+      if (!duration) {
+        throw new BadRequestException('Choose a course duration before paying.');
+      }
+      const amountUsd = duration.priceUsd;
+      const expiresAt = new Date(now);
+      expiresAt.setMonth(expiresAt.getMonth() + duration.months);
+      const levels = await this.findPublishedExamLevels(course.id);
+      await db.collection('user_course_subscriptions').updateOne(
+        { userId, subCategoryId: course.id },
+        {
+          $set: {
+            userId,
+            subCategoryId: course.id,
+            title: course.title,
+            levelAccess: 'SEPARATE',
+            levelNumbers: levels.map((level) => level.levelNumber),
+            billing: 'duration',
+            amountUsd,
+            durationPlanId: duration.id,
+            durationLabel: duration.label,
+            durationMonths: duration.months,
+            pace: duration.pace,
+            expiresAt,
+            status: 'ACTIVE',
+            updatedAt: now,
+          },
+          $setOnInsert: { createdAt: now },
+        },
+        { upsert: true },
+      );
+      const existingCourse = await db.collection('user_started_courses').findOne({
+        userId,
+        subCategoryId: course.id,
+      });
+      if (!existingCourse) {
+        await this.upsertUserStartedCourse({
+          userId,
+          subCategoryId: course.id,
+          subCategoryTitle: course.title,
+          categoryPageRoute: course.targetRoute,
+          examPath: `/${userId}/exam/${course.id}`,
+          totalLevels: Math.max(1, levels.length),
+          completedLevelNumbers: [],
+          lastLevelNumber: 1,
+          xpEarned: 0,
+        });
+      }
+      await db.collection('checkout_payments').insertOne({
+        _id: receiptId,
+        userId,
+        kind,
+        planName: `${course.title} · ${duration.label}`,
+        billing: 'duration',
+        amountUsd,
+        durationPlanId: duration.id,
+        durationLabel: duration.label,
+        subCategoryId: course.id,
+        subCategoryTitle: course.title,
+        cardholderName,
+        cardBrand: brand,
+        cardLast4: last4,
+        status: 'SUCCEEDED',
+        createdAt: now,
+      });
+      return {
+        status: 'SUCCEEDED' as const,
+        kind,
+        receiptId: receiptId.toHexString(),
+        amountUsd,
+        billing: 'duration',
+        planId: null,
+        planName: `${course.title} · ${duration.label}`,
+        courseTitle: course.title,
+        coursePath: `/${userId}/exam/${course.id}`,
+        benefits: [
+          `${duration.label} · ${duration.months} months`,
+          'Learn this course without spending Diamonds, hearts, or gems',
+          'Every level in this course opens on its own',
+          'You can start any level without finishing the one before it',
+        ],
+        cardBrand: brand,
+        cardLast4: last4,
+        wallet: await this.getOrRefreshEconomyWallet(userId),
+      };
+    }
+
+    const config = await this.getPublicSubscriptionPlans();
+    const planId = normalizePlanId(payload.planId, 'PRO');
+    const plan = config.plans.find((item) => item.planId === planId) ?? config.plans[0]!;
+    if (!plan.isActive) {
+      throw new BadRequestException(`${plan.name} is not available right now.`);
+    }
+    const amountUsd = Number((billing === 'year' ? plan.priceAnnualUsd : plan.priceMonthlyUsd).toFixed(2));
+    const wallet = await this.getOrRefreshEconomyWallet(userId);
+    const prevPlanId = wallet.subscription.planId;
+    const prevPlan = config.plans.find((item) => item.planId === prevPlanId);
+    const listMonthly = (item?: { listPriceMonthlyUsd?: number; priceMonthlyUsd?: number }) =>
+      Number(item?.listPriceMonthlyUsd ?? item?.priceMonthlyUsd ?? 0);
+    const upgrading = listMonthly(plan) > listMonthly(prevPlan);
+    const grantDiamonds = prevPlanId === plan.planId || !upgrading ? 0 : plan.welcomeDiamonds;
+    const grantFree = prevPlanId === plan.planId || !upgrading ? 0 : plan.welcomeFreeQuestions;
+    const benefits = [
+      ...(plan.features ?? []),
+      plan.unlimitedQuestions
+        ? 'Lesson questions cost 0 Diamonds'
+        : `${plan.diamondCostPerQuestion} Diamonds per lesson question`,
+      plan.unlimitedHearts ? 'Unlimited hearts' : 'Hearts follow the normal refill',
+      `${plan.welcomeDiamonds.toLocaleString()} welcome Diamonds when you move up to this plan`,
+      `${plan.welcomeFreeQuestions.toLocaleString()} welcome questions when you move up to this plan`,
+      `+${plan.dailyDiamonds.toLocaleString()} Diamonds every day`,
+    ];
+
+    await db.collection('user_economy_wallets').updateOne(
+      { userId },
+      {
+        $set: {
+          planId: plan.planId,
+          subscriptionInitialized: true,
+          subscriptionUpdatedAt: now,
+          updatedAt: now,
+        },
+        $inc: {
+          diamonds: grantDiamonds,
+          freeQuestionsRemaining: grantFree,
+        },
+      },
+    );
+    await db.collection('checkout_payments').insertOne({
+      _id: receiptId,
+      userId,
+      kind,
+      planId: plan.planId,
+      planName: plan.name,
+      billing,
+      amountUsd,
+      benefits,
+      cardholderName,
+      cardBrand: brand,
+      cardLast4: last4,
+      status: 'SUCCEEDED',
+      createdAt: now,
+    });
+    await db.collection('subscription_ledger').insertOne({
+      userId,
+      displayName: String(userDoc.displayName || userDoc.email || 'Student'),
+      email: String(userDoc.email ?? ''),
+      fromPlanId: prevPlanId,
+      toPlanId: plan.planId,
+      status: 'ACTIVE',
+      actor: 'STUDENT',
+      note: `Knowmili plan payment ${brand} •••• ${last4} for ${plan.name} (${billing})`,
+      diamondsGranted: grantDiamonds,
+      freeQuestionsGranted: grantFree,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return {
+      status: 'SUCCEEDED' as const,
+      kind,
+      receiptId: receiptId.toHexString(),
+      amountUsd,
+      billing,
+      planId: plan.planId,
+      planName: plan.name,
+      courseTitle: null,
+      coursePath: null,
+      benefits,
+      cardBrand: brand,
+      cardLast4: last4,
+      wallet: await this.getOrRefreshEconomyWallet(userId),
+    };
+  }
+
+  private async lessonFreePassIsActive(userId: string, subCategoryId: string, levelNumber: number) {
+    const courseId = subCategoryId.trim();
+    if (!userId || !courseId || !Number.isFinite(levelNumber) || levelNumber < 1) return false;
+    const db = await this.mongo.getDb();
+    const row = await db.collection('user_lesson_free_passes').findOne({
+      userId,
+      subCategoryId: courseId,
+      levelNumber,
+      expiresAt: { $gt: new Date() },
+    });
+    return Boolean(row);
+  }
+
+  async listShopProducts(activeOnly = false) {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_shop_config').findOne({ key: 'GLOBAL' });
+    const saved = normalizeShopProducts(doc?.products);
+    const products = saved.length > 0 ? saved : defaultShopProducts();
+    const visible = activeOnly ? products.filter((product) => product.active) : products;
+    if (!activeOnly) return { products: visible };
+    const rules = await this.loadPriceRules();
+    return {
+      products: visible.map((product) => {
+        const quote = quotePrice(product.priceUsd, rules.get(`shop:${product.id}`));
+        return { ...product, listPriceUsd: quote.listPrice, priceUsd: quote.salePrice, discountLabel: quote.label };
+      }),
+    };
+  }
+
+  async saveShopProducts(products: unknown) {
+    const normalized = normalizeShopProducts(products);
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    await db.collection('admin_shop_config').updateOne(
+      { key: 'GLOBAL' },
+      { $set: { key: 'GLOBAL', products: normalized, updatedAt: now }, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    );
+    return { products: normalized };
+  }
+
+  async purchaseShopProduct(payload: {
+    userId: string;
+    productId: string;
+    lessonId?: string;
+    cardholderName: string;
+    cardNumber: string;
+    expiry: string;
+    cvc: string;
+  }) {
+    const userId = payload.userId.trim();
+    if (!ObjectId.isValid(userId)) {
+      throw new BadRequestException('Sign in to buy from the shop.');
+    }
+    const digits = payload.cardNumber.replace(/\D/g, '');
+    if (digits.length < 13 || digits.length > 19 || !this.cardNumberIsValid(digits)) {
+      throw new BadRequestException('Check the card number and try again.');
+    }
+    if (digits === '4000000000000002') {
+      throw new BadRequestException('Your card was declined. Try a different card.');
+    }
+    const expiryMatch = payload.expiry.trim().match(/^(\d{2})\s*\/\s*(\d{2})$/);
+    if (!expiryMatch) throw new BadRequestException('Enter the expiry as MM/YY.');
+    const expMonth = Number(expiryMatch[1]);
+    const expYear = 2000 + Number(expiryMatch[2]);
+    const now = new Date();
+    const expired =
+      expMonth < 1 ||
+      expMonth > 12 ||
+      expYear < now.getFullYear() ||
+      (expYear === now.getFullYear() && expMonth < now.getMonth() + 1);
+    if (expired) throw new BadRequestException('This card is expired.');
+    if (!/^\d{3,4}$/.test(payload.cvc.trim())) {
+      throw new BadRequestException('Enter the 3-digit security code.');
+    }
+    if (payload.cardholderName.trim().length < 2) {
+      throw new BadRequestException('Enter the name on the card.');
+    }
+
+    const { products } = await this.listShopProducts(true);
+    const product = products.find((item) => item.id === payload.productId.trim());
+    if (!product) throw new BadRequestException('This shop product is not available.');
+
+    const db = await this.mongo.getDb();
+    const userDoc = await db.collection('users').findOne({ _id: new ObjectId(userId) });
+    if (!userDoc) throw new BadRequestException('Student account not found.');
+
+    let lesson: {
+      id: string;
+      subCategoryId: string;
+      subCategoryTitle: string;
+      levelNumber: number;
+      levelTitle: string;
+    } | null = null;
+    if (product.productType === 'LESSON_FREE_TIME') {
+      const levels = await this.findPublishedExamLevels();
+      const match = levels.find((level) => level.id === String(payload.lessonId ?? '').trim());
+      if (!match) throw new BadRequestException('Choose the lesson for this free time.');
+      lesson = {
+        id: match.id,
+        subCategoryId: match.subCategoryId,
+        subCategoryTitle: match.subCategoryTitle,
+        levelNumber: match.levelNumber,
+        levelTitle: match.levelTitle,
+      };
+    }
+
+    if (product.productType === 'HEARTS') {
+      const wallet = await this.getOrRefreshEconomyWallet(userId);
+      if (wallet.rawHearts >= wallet.maxHearts) {
+        throw new BadRequestException('Hearts are already full.');
+      }
+    }
+
+    const walletBefore = await this.getOrRefreshEconomyWallet(userId);
+    if (product.productType === 'DIAMONDS') {
+      await db.collection('user_economy_wallets').updateOne(
+        { userId },
+        { $inc: { diamonds: product.amount }, $set: { updatedAt: now } },
+      );
+    } else if (product.productType === 'GEMS') {
+      await db.collection('user_economy_wallets').updateOne(
+        { userId },
+        { $inc: { gems: product.amount }, $set: { updatedAt: now } },
+      );
+    } else if (product.productType === 'HEARTS') {
+      const nextHearts = Math.min(walletBefore.maxHearts, walletBefore.rawHearts + product.amount);
+      const freeLimited =
+        walletBefore.subscription?.planId === 'FREE' && !walletBefore.hasUnlimitedHearts;
+      const heartDoc = freeLimited
+        ? await db.collection('user_economy_wallets').findOne({ userId })
+        : null;
+      await db.collection('user_economy_wallets').updateOne(
+        { userId },
+        {
+          $set: {
+            updatedAt: now,
+            ...(freeLimited
+              ? this.freeHeartGrantFields(
+                  nextHearts,
+                  walletBefore.maxHearts,
+                  heartDoc as Record<string, unknown> | null,
+                )
+              : {
+                  hearts: nextHearts,
+                  lastRefillAnchorAt: nextHearts >= walletBefore.maxHearts ? null : now,
+                }),
+          },
+        },
+      );
+    } else if (product.productType === 'XP') {
+      await this.recordDailyStudyActivity({ userId, xpEarned: product.amount });
+    } else if (lesson) {
+      const existing = await db.collection('user_lesson_free_passes').findOne({
+        userId,
+        subCategoryId: lesson.subCategoryId,
+        levelNumber: lesson.levelNumber,
+      });
+      const currentExpiry = existing?.expiresAt ? new Date(existing.expiresAt as string | Date) : null;
+      const base = currentExpiry && currentExpiry.getTime() > now.getTime() ? currentExpiry : now;
+      const expiresAt = new Date(base.getTime() + product.amount * 60 * 1000);
+      await db.collection('user_lesson_free_passes').updateOne(
+        { userId, subCategoryId: lesson.subCategoryId, levelNumber: lesson.levelNumber },
+        {
+          $set: {
+            userId,
+            lessonId: lesson.id,
+            subCategoryId: lesson.subCategoryId,
+            subCategoryTitle: lesson.subCategoryTitle,
+            levelNumber: lesson.levelNumber,
+            levelTitle: lesson.levelTitle,
+            expiresAt,
+            updatedAt: now,
+          },
+          $setOnInsert: { createdAt: now },
+        },
+        { upsert: true },
+      );
+    }
+
+    await db.collection('checkout_payments').insertOne({
+      userId,
+      kind: 'shop',
+      productId: product.id,
+      planName: product.name,
+      productType: product.productType,
+      amount: product.amount,
+      amountUsd: product.priceUsd,
+      lessonId: lesson?.id ?? '',
+      lessonTitle: lesson ? `${lesson.subCategoryTitle} · Level ${lesson.levelNumber}` : '',
+      status: 'SUCCEEDED',
+      last4: digits.slice(-4),
+      brand: this.cardBrand(digits),
+      createdAt: now,
+    });
+
+    const wallet = await this.getOrRefreshEconomyWallet(userId);
+    return {
+      product,
+      lesson,
+      wallet,
+      granted:
+        product.productType === 'LESSON_FREE_TIME'
+          ? `${product.amount} minutes of free lesson time`
+          : `${product.amount} ${product.productType.toLowerCase().replace('_', ' ')}`,
+    };
+  }
+
+  private cardNumberIsValid(digits: string): boolean {
+    let sum = 0;
+    let alt = false;
+    for (let i = digits.length - 1; i >= 0; i -= 1) {
+      let n = Number(digits[i]);
+      if (alt) {
+        n *= 2;
+        if (n > 9) n -= 9;
+      }
+      sum += n;
+      alt = !alt;
+    }
+    return sum % 10 === 0;
+  }
+
+  async listMarketingAds(placement?: string, plan?: string, includeInactive = false) {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_marketing_ads').findOne({ key: 'GLOBAL' });
+    const ads = normalizeMarketingAds(doc?.ads).sort((a, b) => a.sortOrder - b.sortOrder);
+    if (includeInactive) return { ads };
+    const paid = String(plan || 'free').toLowerCase() !== 'free';
+    return {
+      ads: ads.filter((ad) => {
+        if (placement && ad.placement !== placement) return false;
+        if (!ad.active) return false;
+        if (paid && ad.audience === 'free') return false;
+        return true;
+      }),
+    };
+  }
+
+  async saveMarketingAds(ads: unknown) {
+    const next = normalizeMarketingAds(ads);
+    const db = await this.mongo.getDb();
+    await db.collection('admin_marketing_ads').updateOne(
+      { key: 'GLOBAL' },
+      { $set: { key: 'GLOBAL', ads: next, updatedAt: new Date() } },
+      { upsert: true },
+    );
+    return { ads: next };
+  }
+
+  async listPublicSocial() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_social_config').findOne({ key: 'GLOBAL' });
+    return {
+      profiles: normalizeSocialProfiles(doc?.profiles).filter((profile) => profile.active),
+      posts: normalizeSocialPosts(doc?.posts).filter((post) => post.status === 'published'),
+    };
+  }
+
+  async listPriceDesk() {
+    const db = await this.mongo.getDb();
+    const [config, courses, durations, shopDoc, rules] = await Promise.all([
+      this.readSubscriptionConfig(),
+      this.findPublishedSubCategories(),
+      db.collection('admin_course_durations').find({}).toArray(),
+      db.collection('admin_shop_config').findOne({ key: 'GLOBAL' }),
+      this.loadPriceRules(),
+    ]);
+    const durationByCourse = new Map(durations.map((doc) => [String(doc.subCategoryId ?? ''), doc]));
+    const shopProducts = normalizeShopProducts(shopDoc?.products);
+    const products = shopProducts.length > 0 ? shopProducts : defaultShopProducts();
+    const rows = [
+      ...config.plans.flatMap((plan) => [
+        this.priceRow(`plan:${plan.planId}:month`, 'plan-month', 'Subscriptions', `${plan.name} monthly`, plan.planId, '', plan.priceMonthlyUsd, rules),
+        this.priceRow(`plan:${plan.planId}:year`, 'plan-year', 'Subscriptions', `${plan.name} annual`, plan.planId, '', plan.priceAnnualUsd, rules),
+      ]),
+      ...courses.flatMap((course) => {
+        const doc = durationByCourse.get(course.id);
+        const plans = doc ? normalizeDurationPlans(doc.plans) : defaultDurationPlans();
+        return plans.map((plan) =>
+          this.priceRow(
+            `course:${course.id}:${plan.id}`,
+            'course',
+            'Courses',
+            `${course.title} · ${plan.label}`,
+            plan.id,
+            course.id,
+            plan.priceUsd,
+            rules,
+          ),
+        );
+      }),
+      ...products.map((product) =>
+        this.priceRow(`shop:${product.id}`, 'shop', 'Shop', product.name, product.id, '', product.priceUsd, rules),
+      ),
+    ];
+    return { rows };
+  }
+
+  async savePriceDesk(input: unknown) {
+    const rows = Array.isArray(input) ? input : [];
+    const db = await this.mongo.getDb();
+    const config = await this.readSubscriptionConfig();
+    let plansChanged = false;
+    for (const raw of rows) {
+      if (!raw || typeof raw !== 'object') continue;
+      const row = raw as Record<string, unknown>;
+      const listPrice = money(Number(row.listPrice ?? 0));
+      if (row.kind === 'plan-month' || row.kind === 'plan-year') {
+        const plan = config.plans.find((item) => item.planId === String(row.targetId ?? ''));
+        if (!plan) continue;
+        if (row.kind === 'plan-month' && plan.priceMonthlyUsd !== listPrice) {
+          plan.priceMonthlyUsd = listPrice;
+          plansChanged = true;
+        }
+        if (row.kind === 'plan-year' && plan.priceAnnualUsd !== listPrice) {
+          plan.priceAnnualUsd = listPrice;
+          plansChanged = true;
+        }
+      }
+    }
+    if (plansChanged) {
+      await db.collection('admin_subscription_config').updateOne(
+        { key: 'GLOBAL' },
+        { $set: { ...config, key: 'GLOBAL', updatedAt: new Date() } },
+        { upsert: true },
+      );
+    }
+
+    const courseRows = rows.filter((raw) => raw && typeof raw === 'object' && (raw as { kind?: string }).kind === 'course') as Array<Record<string, unknown>>;
+    const byCourse = new Map<string, Array<Record<string, unknown>>>();
+    for (const row of courseRows) {
+      const subCategoryId = String(row.subCategoryId ?? '');
+      if (!subCategoryId) continue;
+      byCourse.set(subCategoryId, [...(byCourse.get(subCategoryId) ?? []), row]);
+    }
+    for (const [subCategoryId, updates] of byCourse) {
+      const existing = await db.collection('admin_course_durations').findOne({ subCategoryId });
+      const plans = existing ? normalizeDurationPlans(existing.plans) : defaultDurationPlans();
+      let changed = false;
+      for (const update of updates) {
+        const plan = plans.find((item) => item.id === String(update.targetId ?? ''));
+        if (!plan) continue;
+        const next = money(Number(update.listPrice ?? plan.priceUsd));
+        if (plan.priceUsd !== next) {
+          plan.priceUsd = next;
+          changed = true;
+        }
+      }
+      if (changed) {
+        const now = new Date();
+        await db.collection('admin_course_durations').updateOne(
+          { subCategoryId },
+          {
+            $set: {
+              subCategoryId,
+              minutesPerQuestion: Math.max(1, Number(existing?.minutesPerQuestion ?? 3)),
+              minutesPerStudyDay: Math.max(1, Number(existing?.minutesPerStudyDay ?? 25)),
+              studyDaysPerWeek: Math.max(1, Math.min(7, Number(existing?.studyDaysPerWeek ?? 5))),
+              plans,
+              updatedAt: now,
+            },
+            $setOnInsert: { createdAt: now },
+          },
+          { upsert: true },
+        );
+      }
+    }
+
+    const shopRows = rows.filter((raw) => raw && typeof raw === 'object' && (raw as { kind?: string }).kind === 'shop') as Array<Record<string, unknown>>;
+    if (shopRows.length > 0) {
+      const shopDoc = await db.collection('admin_shop_config').findOne({ key: 'GLOBAL' });
+      const products = normalizeShopProducts(shopDoc?.products);
+      const nextProducts = (products.length > 0 ? products : defaultShopProducts()).map((product) => {
+        const update = shopRows.find((row) => String(row.targetId ?? '') === product.id);
+        if (!update) return product;
+        return { ...product, priceUsd: money(Number(update.listPrice ?? product.priceUsd)) };
+      });
+      const now = new Date();
+      await db.collection('admin_shop_config').updateOne(
+        { key: 'GLOBAL' },
+        { $set: { key: 'GLOBAL', products: nextProducts, updatedAt: now }, $setOnInsert: { createdAt: now } },
+        { upsert: true },
+      );
+    }
+
+    const rules = normalizePriceRules(
+      rows.map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return { id: row.id, mode: row.mode, value: row.value, label: row.label, active: row.active };
+      }),
+    );
+    await db.collection('admin_price_discounts').updateOne(
+      { key: 'GLOBAL' },
+      { $set: { key: 'GLOBAL', rules, updatedAt: new Date() } },
+      { upsert: true },
+    );
+    return this.listPriceDesk();
+  }
+
+  private priceRow(
+    id: string,
+    kind: string,
+    group: string,
+    name: string,
+    targetId: string,
+    subCategoryId: string,
+    listPrice: number,
+    rules: Map<string, { mode: 'none' | 'percent' | 'amount'; value: number; label: string; active: boolean }>,
+  ) {
+    const rule = rules.get(id);
+    const quote = quotePrice(listPrice, rule);
+    return {
+      id,
+      kind,
+      group,
+      name,
+      targetId,
+      subCategoryId,
+      listPrice: quote.listPrice,
+      mode: rule?.mode ?? 'none',
+      value: rule?.value ?? 0,
+      label: rule?.label ?? '',
+      active: rule?.active !== false,
+      salePrice: quote.salePrice,
+    };
+  }
+
+  private cardBrand(digits: string): string {
+    if (/^3[47]/.test(digits)) return 'Amex';
+    if (/^5[1-5]/.test(digits) || /^2[2-7]/.test(digits)) return 'Mastercard';
+    if (digits.startsWith('4')) return 'Visa';
+    return 'Card';
   }
 }

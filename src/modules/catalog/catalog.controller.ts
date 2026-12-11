@@ -6,10 +6,20 @@ import { CourseSummaryDto } from './dto/course-summary.dto';
 import {
   BuyHeartsWithGemsDto,
   CompleteHeartPracticeDto,
+  ConsumeQuestionDiamondsDto,
   DeductHeartDto,
   RecordDailyActivityDto,
   ReviewMistakeSrsDto,
   RewardGemsDto,
+  CheckoutCardPaymentDto,
+  ClaimDailyGemGiftDto,
+  RemoveCourseBookmarkDto,
+  PurchaseShopProductDto,
+  SaveCourseBookmarkDto,
+  SaveShopProductsDto,
+  SaveMarketingAdsDto,
+  CourseTimeEventDto,
+  SwitchUserSubscriptionPlanDto,
   UpdateDailyGoalDto,
   UpdateLeaderboardOptInDto,
   UpdateUserNotificationStateDto,
@@ -68,6 +78,123 @@ export class CatalogController {
   @ApiQuery({ name: 'userId', required: true })
   async listUserCourses(@Query('userId') userId: string) {
     return this.catalogService.listUserStartedCourses(userId ?? 'guest');
+  }
+
+  @Public()
+  @Get('course-access')
+  @ApiOperation({ summary: 'Free-plan course limit and daily gems gift status' })
+  @ApiQuery({ name: 'userId', required: true })
+  getCourseAccess(@Query('userId') userId: string) {
+    return this.catalogService.getFreeCourseAccess(userId ?? 'guest');
+  }
+
+  @Public()
+  @Post('daily-gem-gift')
+  @ApiOperation({ summary: 'Claim the Free plan daily 20 gem gift for the open course' })
+  claimDailyGemGift(@Body() body: ClaimDailyGemGiftDto) {
+    return this.catalogService.claimDailyGemGift(body.userId, body.subCategoryId);
+  }
+
+  @Public()
+  @Get('course-time')
+  @ApiOperation({ summary: 'Course clocks from the start of a course and each daily visit' })
+  @ApiQuery({ name: 'userId', required: true })
+  @ApiQuery({ name: 'dayKey', required: false })
+  listCourseTime(@Query('userId') userId: string, @Query('dayKey') dayKey?: string) {
+    return this.catalogService.listCourseTime(userId ?? '', dayKey);
+  }
+
+  @Public()
+  @Post('course-time')
+  @ApiOperation({ summary: 'Start, beat, or stop the clock for a course visit' })
+  recordCourseTime(@Body() body: CourseTimeEventDto) {
+    return this.catalogService.recordCourseTime(body);
+  }
+
+  @Public()
+  @Get('marketing/prices')
+  @ApiOperation({ summary: 'Every subscription, course, and shop price with its discount' })
+  listPriceDesk() {
+    return this.catalogService.listPriceDesk();
+  }
+
+  @Public()
+  @Put('marketing/prices')
+  @ApiOperation({ summary: 'Save list prices and discounts for every billable price' })
+  savePriceDesk(@Body() body: { rows?: unknown }) {
+    return this.catalogService.savePriceDesk(body?.rows ?? []);
+  }
+
+  @Public()
+  @Get('marketing/ads')
+  @ApiOperation({ summary: 'Active ads for a page or the free-plan exam' })
+  @ApiQuery({ name: 'placement', required: false })
+  @ApiQuery({ name: 'plan', required: false })
+  @ApiQuery({ name: 'all', required: false })
+  listMarketingAds(
+    @Query('placement') placement?: string,
+    @Query('plan') plan?: string,
+    @Query('all') all?: string,
+  ) {
+    return this.catalogService.listMarketingAds(placement, plan, all === '1');
+  }
+
+  @Public()
+  @Put('marketing/ads')
+  @ApiOperation({ summary: 'Save the ads manager list' })
+  saveMarketingAds(@Body() body: SaveMarketingAdsDto) {
+    return this.catalogService.saveMarketingAds(body.ads);
+  }
+
+  @Public()
+  @Get('marketing/social')
+  @ApiOperation({ summary: 'Published social profiles and posts' })
+  listPublicSocial() {
+    return this.catalogService.listPublicSocial();
+  }
+
+  @Public()
+  @Get('shop/products')
+  @ApiOperation({ summary: 'Shop products. Pass all=1 to include hidden products for admin.' })
+  @ApiQuery({ name: 'all', required: false })
+  listShopProducts(@Query('all') all?: string) {
+    return this.catalogService.listShopProducts(all !== '1');
+  }
+
+  @Public()
+  @Put('shop/products')
+  @ApiOperation({ summary: 'Save the shop product list' })
+  saveShopProducts(@Body() body: SaveShopProductsDto) {
+    return this.catalogService.saveShopProducts(body.products);
+  }
+
+  @Public()
+  @Post('shop/purchase')
+  @ApiOperation({ summary: 'Buy one shop product with a card' })
+  purchaseShopProduct(@Body() body: PurchaseShopProductDto) {
+    return this.catalogService.purchaseShopProduct(body);
+  }
+
+  @Public()
+  @Get('course-bookmarks')
+  @ApiOperation({ summary: 'Courses a user saved to their dashboard bookmarks' })
+  @ApiQuery({ name: 'userId', required: true })
+  listCourseBookmarks(@Query('userId') userId: string) {
+    return this.catalogService.listCourseBookmarks(userId ?? '');
+  }
+
+  @Public()
+  @Put('course-bookmarks')
+  @ApiOperation({ summary: 'Save a course to the user dashboard bookmarks' })
+  saveCourseBookmark(@Body() body: SaveCourseBookmarkDto) {
+    return this.catalogService.saveCourseBookmark(body);
+  }
+
+  @Public()
+  @Delete('course-bookmarks')
+  @ApiOperation({ summary: 'Remove a course from the user dashboard bookmarks' })
+  removeCourseBookmark(@Body() body: RemoveCourseBookmarkDto) {
+    return this.catalogService.removeCourseBookmark(body);
   }
 
   @Public()
@@ -207,6 +334,68 @@ export class CatalogController {
   @ApiQuery({ name: 'userId', required: true })
   async getEconomyWallet(@Query('userId') userId: string) {
     return this.catalogService.getEconomyWallet(userId ?? 'guest');
+  }
+
+  @Public()
+  @Get('subscriptions/plans')
+  @ApiOperation({
+    summary: 'Public pricing plans shared by the admin subscription studio and the student app',
+  })
+  async getSubscriptionPlans() {
+    return this.catalogService.getPublicSubscriptionPlans();
+  }
+
+  @Public()
+  @Post('subscriptions/switch')
+  @ApiOperation({
+    summary:
+      'Student switches plan instantly, or files a pending request when admin requires manual approval',
+  })
+  async switchSubscription(@Body() body: SwitchUserSubscriptionPlanDto) {
+    return this.catalogService.requestStudentPlanChange(body.userId, body.planId);
+  }
+
+  @Public()
+  @Post('payments/checkout')
+  @ApiOperation({
+    summary:
+      'Pay by card for a plan and selected course, then activate the plan and start that course',
+  })
+  async checkoutCard(@Body() body: CheckoutCardPaymentDto) {
+    return this.catalogService.completeCardCheckout(body);
+  }
+
+  @Public()
+  @Get('course-duration-offers')
+  @ApiOperation({ summary: 'Duration prices for buying one course' })
+  @ApiQuery({ name: 'subCategoryId', required: false })
+  listCourseDurationOffers(@Query('subCategoryId') subCategoryId?: string) {
+    return this.catalogService.listCourseDurationOffers(subCategoryId);
+  }
+
+  @Public()
+  @Get('course-subscriptions')
+  @ApiOperation({
+    summary: 'Course subscriptions that unlock every level of a course on its own',
+  })
+  @ApiQuery({ name: 'userId', required: false })
+  async listCourseSubscriptions(@Query('userId') userId?: string) {
+    return this.catalogService.listCourseSubscriptions(userId ?? '');
+  }
+
+  @Public()
+  @Post('economy/spend-question')
+  @ApiOperation({
+    summary:
+      'Spend welcome free questions first, then Diamonds, using the student current plan cost',
+  })
+  async spendQuestion(@Body() body: ConsumeQuestionDiamondsDto) {
+    return this.catalogService.spendQuestionDiamonds(
+      body.userId,
+      body.isReplayPhase,
+      body.subCategoryId,
+      body.levelNumber,
+    );
   }
 
   @Public()

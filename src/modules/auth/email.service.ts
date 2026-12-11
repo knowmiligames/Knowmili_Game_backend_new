@@ -27,6 +27,22 @@ export class EmailService {
     return { transporter: this.transporter, fromEmail: user };
   }
 
+  async sendMarketingEmail(toEmail: string, subject: string, html: string): Promise<boolean> {
+    const { transporter, fromEmail } = this.getTransporter();
+    if (!transporter) {
+      this.logger.warn(`[DEV EMAIL] Marketing message was not delivered to ${toEmail}: ${subject}`);
+      return false;
+    }
+    const info = await transporter.sendMail({
+      from: `"Knowmili" <${fromEmail}>`,
+      to: toEmail,
+      subject,
+      html,
+    });
+    this.logger.log(`Marketing email sent to ${toEmail}: ${info.messageId}`);
+    return true;
+  }
+
   async sendVerificationCode(toEmail: string, displayName: string, code: string): Promise<void> {
     const subject = 'Verify your Knowmili account';
     const html = `

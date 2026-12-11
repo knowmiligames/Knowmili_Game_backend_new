@@ -19,6 +19,7 @@ import {
   SaveEconomyConfigDto,
   SaveExamLevelDto,
   SaveGameSequenceDto,
+  ApplySubscriptionBenefitsDto,
   SaveGlobalSubscriptionConfigDto,
   SaveKanjiBankDto,
   SaveLeaderboardConfigDto,
@@ -30,6 +31,12 @@ import {
   SaveReadingPracticeDto,
   SaveRolePolicyDto,
   SaveVocabularyBankDto,
+  SaveCourseDurationDto,
+  SaveSystemSettingsDto,
+  SaveEmailCampaignDto,
+  SaveSocialConfigDto,
+  SendEmailCampaignDto,
+  RemoveSystemUserDto,
   SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
@@ -49,6 +56,28 @@ export class AdminController {
   @ApiOperation({ summary: 'Get real database-backed admin dashboard statistics' })
   getOverview() {
     return this.adminService.getOverview();
+  }
+
+  @Public()
+  @Get('activities')
+  @ApiOperation({ summary: 'List real admin audit activity' })
+  listActivities(@Query('limit') limit?: string) {
+    const parsed = Number(limit);
+    return this.adminService.listRecentActivities(Number.isFinite(parsed) ? parsed : 80);
+  }
+
+  @Public()
+  @Get('students/:userId')
+  @ApiOperation({ summary: 'Full study record for one user' })
+  getStudentDetail(@Param('userId') userId: string) {
+    return this.adminService.getStudentDetail(userId);
+  }
+
+  @Public()
+  @Get('analytics')
+  @ApiOperation({ summary: 'Learning, student, content, and course analytics from live data' })
+  getAnalytics() {
+    return this.adminService.getPlatformAnalytics();
   }
 
   @Public()
@@ -192,6 +221,20 @@ export class AdminController {
   }
 
   @Public()
+  @Get('course-durations')
+  @ApiOperation({ summary: 'Course duration plans, question-time estimates, and course prices' })
+  listCourseDurations() {
+    return this.adminService.listCourseDurations();
+  }
+
+  @Public()
+  @Put('course-durations')
+  @ApiOperation({ summary: 'Save duration options and prices for one course' })
+  saveCourseDuration(@Body() dto: SaveCourseDurationDto) {
+    return this.adminService.saveCourseDuration(dto);
+  }
+
+  @Public()
   @Get('exam-levels')
   @ApiOperation({ summary: 'List all level-wise exams for sub-category cards' })
   listExamLevels(@Query('subCategoryId') subCategoryId?: string) {
@@ -263,6 +306,20 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete a Course Category learning path organizer configuration' })
   deleteLearningPathOrganizer(@Param('id') id: string) {
     return this.adminService.deleteLearningPathOrganizer(id);
+  }
+
+  @Public()
+  @Get('user-management')
+  @ApiOperation({ summary: 'Every account, with OTP status, approval, and progress' })
+  listUserManagement() {
+    return this.adminService.listUserManagement();
+  }
+
+  @Public()
+  @Post('user-management/:userId/approve')
+  @ApiOperation({ summary: 'Approve a pending user and clear the email OTP' })
+  approveUser(@Param('userId') userId: string) {
+    return this.adminService.approveUser(userId);
   }
 
   @Public()
@@ -482,6 +539,69 @@ export class AdminController {
   }
 
   @Public()
+  @Get('marketing/campaigns')
+  @ApiOperation({ summary: 'List email marketing campaigns' })
+  listEmailCampaigns() {
+    return this.adminService.listEmailCampaigns();
+  }
+
+  @Public()
+  @Post('marketing/campaigns')
+  @ApiOperation({ summary: 'Create or update an email campaign draft' })
+  saveEmailCampaign(@Body() dto: SaveEmailCampaignDto) {
+    return this.adminService.saveEmailCampaign(dto);
+  }
+
+  @Public()
+  @Delete('marketing/campaigns/:id')
+  @ApiOperation({ summary: 'Delete an email campaign' })
+  deleteEmailCampaign(@Param('id') id: string) {
+    return this.adminService.deleteEmailCampaign(id);
+  }
+
+  @Public()
+  @Post('marketing/campaigns/:id/send')
+  @ApiOperation({ summary: 'Send a campaign to its audience, or to one test address' })
+  sendEmailCampaign(@Param('id') id: string, @Body() dto: SendEmailCampaignDto) {
+    return this.adminService.sendEmailCampaign(id, dto.testTo);
+  }
+
+  @Public()
+  @Get('marketing/social')
+  @ApiOperation({ summary: 'Read social profiles and posts for the marketing desk' })
+  getSocialConfig() {
+    return this.adminService.getSocialConfig();
+  }
+
+  @Public()
+  @Put('marketing/social')
+  @ApiOperation({ summary: 'Save social profiles and posts' })
+  saveSocialConfig(@Body() dto: SaveSocialConfigDto) {
+    return this.adminService.saveSocialConfig(dto.profiles, dto.posts);
+  }
+
+  @Public()
+  @Get('system-settings')
+  @ApiOperation({ summary: 'Read platform system settings' })
+  getSystemSettings() {
+    return this.adminService.getSystemSettings();
+  }
+
+  @Public()
+  @Put('system-settings')
+  @ApiOperation({ summary: 'Save platform system settings' })
+  saveSystemSettings(@Body() dto: SaveSystemSettingsDto) {
+    return this.adminService.saveSystemSettings(dto);
+  }
+
+  @Public()
+  @Post('system-settings/remove-user')
+  @ApiOperation({ summary: 'Permanently remove a user after the email is confirmed' })
+  removeSystemUser(@Body() dto: RemoveSystemUserDto) {
+    return this.adminService.removeSystemUser(dto.userId, dto.confirmEmail, dto.actorUserId);
+  }
+
+  @Public()
   @Get('economy-config')
   @ApiOperation({ summary: 'Get global Hearts, Auto-Refill, and Gems Economy configuration' })
   getEconomyConfig() {
@@ -604,6 +724,16 @@ export class AdminController {
   })
   saveGlobalSubscriptionConfig(@Body() dto: SaveGlobalSubscriptionConfigDto) {
     return this.adminService.saveGlobalSubscriptionConfig(dto);
+  }
+
+  @Public()
+  @Post('subscriptions/apply-benefits')
+  @ApiOperation({
+    summary:
+      'Give the arranged plan benefits to every user currently on that plan',
+  })
+  applySubscriptionBenefits(@Body() dto: ApplySubscriptionBenefitsDto) {
+    return this.adminService.applySubscriptionBenefits(dto);
   }
 
   @Public()

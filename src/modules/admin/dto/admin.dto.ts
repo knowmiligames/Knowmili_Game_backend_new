@@ -1,7 +1,9 @@
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNumber,
   IsObject,
@@ -10,6 +12,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 export class CreateCourseDto {
@@ -1194,6 +1197,23 @@ export class SaveEconomyConfigDto {
   @IsInt()
   @Min(0)
   gemRewardStreakMilestone7?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  dailyGemGiftEnabled?: boolean;
+
+  @ApiPropertyOptional({ example: 20 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  dailyGemGiftAmount?: number;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  heartsOnLevelComplete?: number;
 }
 
 export class SaveWrongAnswerConfigDto {
@@ -1467,6 +1487,13 @@ export class SaveGlobalSubscriptionConfigDto {
   plans?: Array<Record<string, unknown>>;
 }
 
+export class ApplySubscriptionBenefitsDto {
+  @ApiProperty({ example: 'PRO' })
+  @IsString()
+  @MinLength(1)
+  planId!: string;
+}
+
 export class AdminManualUserSubscriptionDto {
   @ApiProperty({ example: '6b1122f7727cebbf81b6d80a' })
   @IsString()
@@ -1515,4 +1542,219 @@ export class ResolveSubscriptionRequestDto {
   @ApiProperty({ example: 'APPROVED' })
   @IsString()
   decision!: 'APPROVED' | 'REJECTED';
+}
+
+export class CourseDurationPlanDto {
+  @ApiProperty({ example: 'standard-12' })
+  @IsString()
+  id!: string;
+
+  @ApiProperty({ example: '1 year' })
+  @IsString()
+  label!: string;
+
+  @ApiProperty({ example: 'STANDARD' })
+  @IsString()
+  @IsIn(['STANDARD', 'SEMI_SPEED', 'SPEED', 'CUSTOM'])
+  pace!: 'STANDARD' | 'SEMI_SPEED' | 'SPEED' | 'CUSTOM';
+
+  @ApiProperty({ example: 12 })
+  @IsInt()
+  @Min(1)
+  months!: number;
+
+  @ApiProperty({ example: 59.9 })
+  @IsNumber()
+  @Min(0)
+  priceUsd!: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class SaveCourseDurationDto {
+  @ApiProperty({ example: 'sub-1' })
+  @IsString()
+  subCategoryId!: string;
+
+  @ApiProperty({ example: 3 })
+  @IsInt()
+  @Min(1)
+  minutesPerQuestion!: number;
+
+  @ApiProperty({ example: 25 })
+  @IsInt()
+  @Min(1)
+  minutesPerStudyDay!: number;
+
+  @ApiProperty({ example: 5 })
+  @IsInt()
+  @Min(1)
+  studyDaysPerWeek!: number;
+
+  @ApiProperty({ type: [CourseDurationPlanDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => CourseDurationPlanDto)
+  plans!: CourseDurationPlanDto[];
+}
+
+export class SaveSystemSettingsDto {
+  @ApiPropertyOptional({ example: 'Knowmili' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  platformName?: string;
+
+  @ApiPropertyOptional({ example: 'admin@knowmili.local' })
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(160)
+  supportEmail?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  maintenanceMode?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  allowRegistration?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requireEmailVerification?: boolean;
+
+  @ApiPropertyOptional({ example: 'en' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(12)
+  defaultLocale?: string;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxOtpAttempts?: number;
+}
+
+export class SaveEmailCampaignDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  name!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(140)
+  subject!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(4000)
+  body!: string;
+
+  @ApiProperty({ enum: ['all', 'students', 'free', 'teachers'] })
+  @IsIn(['all', 'students', 'free', 'teachers'])
+  audience!: 'all' | 'students' | 'free' | 'teachers';
+}
+
+export class SendEmailCampaignDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  testTo?: string;
+}
+
+export class SocialProfileItemDto {
+  @ApiProperty()
+  @IsString()
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  platform!: string;
+
+  @ApiProperty()
+  @IsString()
+  name!: string;
+
+  @ApiProperty()
+  @IsString()
+  url!: string;
+
+  @ApiProperty()
+  @IsBoolean()
+  active!: boolean;
+}
+
+export class SocialPostItemDto {
+  @ApiProperty()
+  @IsString()
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  caption!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  mediaUrl?: string;
+
+  @ApiProperty({ enum: ['draft', 'published'] })
+  @IsIn(['draft', 'published'])
+  status!: 'draft' | 'published';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  createdAt?: string;
+}
+
+export class SaveSocialConfigDto {
+  @ApiProperty({ type: [SocialProfileItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SocialProfileItemDto)
+  profiles!: SocialProfileItemDto[];
+
+  @ApiProperty({ type: [SocialPostItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SocialPostItemDto)
+  posts!: SocialPostItemDto[];
+}
+
+export class RemoveSystemUserDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(8)
+  userId!: string;
+
+  @ApiProperty({ example: 'student@knowmili.local' })
+  @IsString()
+  @MinLength(3)
+  confirmEmail!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  actorUserId?: string;
 }

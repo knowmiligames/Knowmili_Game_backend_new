@@ -26,6 +26,47 @@ export class CatalogService {
     return this.catalogRepository.findUserStartedCourses(userId);
   }
 
+  listCourseBookmarks(userId: string) {
+    return this.catalogRepository.listCourseBookmarks(userId);
+  }
+
+  saveCourseBookmark(payload: {
+    userId: string;
+    courseId: string;
+    kind: string;
+    title: string;
+    description?: string;
+    path: string;
+  }) {
+    return this.catalogRepository.saveCourseBookmark(payload);
+  }
+
+  removeCourseBookmark(payload: { userId: string; courseId: string; kind: string }) {
+    return this.catalogRepository.removeCourseBookmark(payload);
+  }
+
+  getFreeCourseAccess(userId: string) {
+    return this.catalogRepository.getFreeCourseAccess(userId);
+  }
+
+  claimDailyGemGift(userId: string, subCategoryId: string) {
+    return this.catalogRepository.claimDailyGemGift(userId, subCategoryId);
+  }
+
+  listCourseTime(userId: string, dayKey?: string) {
+    return this.catalogRepository.listCourseTime(userId, dayKey);
+  }
+
+  recordCourseTime(payload: {
+    userId: string;
+    subCategoryId: string;
+    action: 'enter' | 'leave' | 'heartbeat';
+    dayKey?: string;
+    finished?: boolean;
+  }) {
+    return this.catalogRepository.recordCourseTime(payload);
+  }
+
   async saveUserStartedCourse(payload: {
     userId: string;
     subCategoryId: string;
@@ -36,6 +77,12 @@ export class CatalogService {
     completedLevelNumbers?: number[];
     lastLevelNumber?: number;
     xpEarned?: number;
+    levelProgress?: Array<{
+      levelNumber: number;
+      questionCount: number;
+      questionsDone: number;
+      repracticeCount: number;
+    }>;
   }) {
     return this.catalogRepository.upsertUserStartedCourse(payload);
   }
@@ -106,6 +153,91 @@ export class CatalogService {
 
   async getEconomyWallet(userId: string) {
     return this.catalogRepository.getOrRefreshEconomyWallet(userId);
+  }
+
+  async getPublicSubscriptionPlans() {
+    return this.catalogRepository.getPublicSubscriptionPlans();
+  }
+
+  async spendQuestionDiamonds(
+    userId: string,
+    isReplayPhase?: boolean,
+    subCategoryId?: string,
+    levelNumber?: number,
+  ) {
+    return this.catalogRepository.spendQuestionDiamonds(
+      userId,
+      Boolean(isReplayPhase),
+      subCategoryId,
+      levelNumber,
+    );
+  }
+
+  async requestStudentPlanChange(userId: string, planId: string) {
+    return this.catalogRepository.requestStudentPlanChange(userId, planId);
+  }
+
+  async completeCardCheckout(payload: {
+    userId: string;
+    kind?: string;
+    planId?: string;
+    billing: string;
+    subCategoryId?: string;
+    durationPlanId?: string;
+    cardholderName: string;
+    cardNumber: string;
+    expiry: string;
+    cvc: string;
+  }) {
+    return this.catalogRepository.completeCardCheckout(payload);
+  }
+
+  listCourseDurationOffers(subCategoryId?: string) {
+    return this.catalogRepository.listCourseDurationOffers(subCategoryId);
+  }
+
+  async listCourseSubscriptions(userId: string) {
+    return this.catalogRepository.listCourseSubscriptions(userId);
+  }
+
+  listPriceDesk() {
+    return this.catalogRepository.listPriceDesk();
+  }
+
+  savePriceDesk(rows: unknown) {
+    return this.catalogRepository.savePriceDesk(rows);
+  }
+
+  listMarketingAds(placement?: string, plan?: string, includeInactive = false) {
+    return this.catalogRepository.listMarketingAds(placement, plan, includeInactive);
+  }
+
+  saveMarketingAds(ads: unknown) {
+    return this.catalogRepository.saveMarketingAds(ads);
+  }
+
+  listPublicSocial() {
+    return this.catalogRepository.listPublicSocial();
+  }
+
+  listShopProducts(activeOnly = false) {
+    return this.catalogRepository.listShopProducts(activeOnly);
+  }
+
+  saveShopProducts(products: unknown) {
+    return this.catalogRepository.saveShopProducts(products);
+  }
+
+  purchaseShopProduct(payload: {
+    userId: string;
+    productId: string;
+    lessonId?: string;
+    cardholderName: string;
+    cardNumber: string;
+    expiry: string;
+    cvc: string;
+  }) {
+    return this.catalogRepository.purchaseShopProduct(payload);
   }
 
   async deductUserHeart(payload: { userId: string; mistake?: Record<string, unknown> }) {

@@ -22,14 +22,6 @@ export class SeedService implements OnModuleInit {
 
       const users = [
         {
-          email: 'superadmin@knowmili.local',
-          displayName: 'Super Admin',
-          role: 'SUPER_ADMIN',
-          emailVerified: true,
-          isActive: true,
-          status: 'active',
-        },
-        {
           email: 'admin@knowmili.local',
           displayName: 'Platform Admin',
           role: 'ADMIN',
@@ -54,6 +46,11 @@ export class SeedService implements OnModuleInit {
           status: 'active',
         },
       ];
+
+      await db.collection('users').updateMany(
+        { role: 'SUPER_ADMIN' },
+        { $set: { role: 'ADMIN', updatedAt: now } },
+      );
 
       for (const u of users) {
         await db.collection('users').updateOne(

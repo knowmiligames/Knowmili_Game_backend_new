@@ -7,6 +7,6 @@ import { EmailService } from './email.service';
 @Module({
   controllers: [AuthController],
   providers: [AuthService, AuthRepository, EmailService],
-  exports: [AuthService],
+  exports: [AuthService, EmailService],
 })
 export class AuthModule {}

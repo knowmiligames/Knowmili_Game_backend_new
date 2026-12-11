@@ -28,6 +28,28 @@ export interface UserDocument {
   updatedAt: Date;
 }
 
+export interface PlatformSettings {
+  platformName: string;
+  supportEmail: string;
+  maintenanceMode: boolean;
+  allowRegistration: boolean;
+  requireEmailVerification: boolean;
+  defaultLocale: string;
+  maxOtpAttempts: number;
+  updatedAt: string;
+}
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  platformName: 'Knowmili',
+  supportEmail: 'admin@knowmili.local',
+  maintenanceMode: false,
+  allowRegistration: true,
+  requireEmailVerification: true,
+  defaultLocale: 'en',
+  maxOtpAttempts: 5,
+  updatedAt: '',
+};
+
 export interface CreateUserInput {
   email: string;
   passwordHash: string;
@@ -40,6 +62,23 @@ export interface CreateUserInput {
 @Injectable()
 export class AuthRepository {
   constructor(private readonly mongo: MongoService) {}
+
+  async getPlatformSettings(): Promise<PlatformSettings> {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_system_settings').findOne({ key: 'GLOBAL' });
+    return {
+      platformName: String(doc?.platformName ?? DEFAULT_PLATFORM_SETTINGS.platformName).trim() || 'Knowmili',
+      supportEmail:
+        String(doc?.supportEmail ?? DEFAULT_PLATFORM_SETTINGS.supportEmail).trim() ||
+        DEFAULT_PLATFORM_SETTINGS.supportEmail,
+      maintenanceMode: doc?.maintenanceMode === true,
+      allowRegistration: doc?.allowRegistration !== false,
+      requireEmailVerification: doc?.requireEmailVerification !== false,
+      defaultLocale: String(doc?.defaultLocale ?? 'en').trim() || 'en',
+      maxOtpAttempts: Math.min(20, Math.max(1, Number(doc?.maxOtpAttempts ?? 5))),
+      updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
 
   async findByEmail(email: string): Promise<UserDocument | null> {
     const db = await this.mongo.getDb();

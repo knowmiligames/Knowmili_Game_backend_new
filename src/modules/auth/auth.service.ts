@@ -10,7 +10,12 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import type { EnvConfig } from '@/config/env.schema';
-import { AuthRepository, type UserDocument } from './auth.repository';
+import {
+  AuthRepository,
+  DEFAULT_PLATFORM_SETTINGS,
+  type PlatformSettings,
+  type UserDocument,
+} from './auth.repository';
 import { EmailService } from './email.service';
 import { Role } from '@/common/types/role.enum';
 import type { RegisterDto } from './dto/register.dto';
@@ -27,7 +32,22 @@ export class AuthService {
     private readonly emailService: EmailService,
   ) {}
 
+  private async loadPlatformSettings(): Promise<PlatformSettings> {
+    try {
+      if (typeof this.authRepository.getPlatformSettings !== 'function') {
+        return DEFAULT_PLATFORM_SETTINGS;
+      }
+      return await this.authRepository.getPlatformSettings();
+    } catch {
+      return DEFAULT_PLATFORM_SETTINGS;
+    }
+  }
+
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
+    const settings = await this.loadPlatformSettings();
+    if (!settings.allowRegistration) {
+      throw new ForbiddenException('New registrations are closed.');
+    }
     const existing = await this.authRepository.findByEmail(dto.email);
     if (existing) {
       throw new ConflictException('An account with this email already exists');
@@ -40,7 +60,7 @@ export class AuthService {
       displayName: dto.displayName,
       role: dto.accountType === 'TEACHER' ? Role.TEACHER : Role.STUDENT,
       targetTrack: dto.targetTrack ?? 'JLPT_N5',
-      locale: dto.locale ?? 'en',
+      locale: dto.locale ?? settings.defaultLocale,
     });
 
     const code = this.generateOtpCode();
@@ -59,7 +79,8 @@ export class AuthService {
     if (user.emailVerified) {
       return { verified: true };
     }
-    if ((user.otpAttempts ?? 0) >= 5) {
+    const settings = await this.loadPlatformSettings();
+    if ((user.otpAttempts ?? 0) >= settings.maxOtpAttempts) {
       throw new BadRequestException('Too many failed attempts. Please request a new verification code.');
     }
     if (!user.verificationCode || !this.verifyOtpHash(code.trim(), user.verificationCode)) {
@@ -108,7 +129,8 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    if ((user.otpAttempts ?? 0) >= 5) {
+    const settings = await this.loadPlatformSettings();
+    if ((user.otpAttempts ?? 0) >= settings.maxOtpAttempts) {
       throw new BadRequestException('Too many failed attempts. Please request a new reset code.');
     }
     if (!user.verificationCode || !this.verifyOtpHash(code.trim(), user.verificationCode)) {
@@ -156,7 +178,13 @@ export class AuthService {
       throw new UnauthorizedException('Account is inactive');
     }
 
-    if (user.emailVerified === false) {
+    const settings = await this.loadPlatformSettings();
+    const isOperator = user.role === Role.ADMIN;
+    if (settings.maintenanceMode && !isOperator) {
+      throw new ForbiddenException('Knowmili is in maintenance. Please try again later.');
+    }
+
+    if (settings.requireEmailVerification && user.emailVerified === false) {
       const code = this.generateOtpCode();
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
       await this.authRepository.setVerificationCode(user.email, this.hashOtp(code), expiresAt);
@@ -282,10 +310,15 @@ export class AuthService {
       throw new UnauthorizedException('Your Google email address must be verified');
     }
 
+    const settings = await this.loadPlatformSettings();
     const existing = await this.authRepository.findByEmail(email);
     if (existing) {
       if (!existing.isActive) {
         throw new UnauthorizedException('Account is inactive');
+      }
+      const existingOperator = existing.role === Role.ADMIN;
+      if (settings.maintenanceMode && !existingOperator) {
+        throw new ForbiddenException('Knowmili is in maintenance. Please try again later.');
       }
       const existingId = existing._id?.toHexString() ?? '';
       const linked =
@@ -296,6 +329,13 @@ export class AuthService {
         ...this.buildAuthResponse(linked),
         isNewUser: false,
       };
+    }
+
+    if (!settings.allowRegistration) {
+      throw new ForbiddenException('New registrations are closed.');
+    }
+    if (settings.maintenanceMode) {
+      throw new ForbiddenException('Knowmili is in maintenance. Please try again later.');
     }
 
     const randomPasswordHash = this.hashPassword(randomBytes(32).toString('hex'));

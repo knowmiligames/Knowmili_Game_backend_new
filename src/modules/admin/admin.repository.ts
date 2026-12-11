@@ -7,6 +7,8 @@ import {
 import { randomBytes, scryptSync } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { MongoService } from '@/infrastructure/mongo/mongo.service';
+import { EmailService } from '@/modules/auth/email.service';
+import { normalizeSocialPosts, normalizeSocialProfiles } from '@/modules/catalog/marketing';
 import {
   normalizeNotificationChannels,
   normalizeNotificationPriority,
@@ -19,6 +21,14 @@ import {
   type SubscriptionPlanId,
 } from '@/common/subscriptions/subscription-defaults';
 import { DEFAULT_COUNTRIES } from '@/modules/catalog/default-countries';
+import {
+  defaultDurationPlans,
+  normalizeDurationPlans,
+  paceForPlan,
+  suggestedMonths,
+  type DurationPlan,
+} from '@/modules/catalog/course-duration';
+import { courseTimeView, type CourseTimeDoc } from '@/modules/catalog/course-time';
 import type {
   AdminManualUserSubscriptionDto,
   CreateAdminUserDto,
@@ -47,6 +57,7 @@ import type {
   SaveReadingPracticeDto,
   SaveRolePolicyDto,
   SaveVocabularyBankDto,
+  SaveCourseDurationDto,
   SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
@@ -78,7 +89,10 @@ export interface AdminOverviewStats {
 
 @Injectable()
 export class AdminRepository {
-  constructor(private readonly mongo: MongoService) {}
+  constructor(
+    private readonly mongo: MongoService,
+    private readonly emailService: EmailService,
+  ) {}
 
   async getOverviewStats(): Promise<AdminOverviewStats> {
     const db = await this.mongo.getDb();
@@ -95,6 +109,9 @@ export class AdminRepository {
       totalTheoryLessons,
       totalGameSequences,
       recentDocs,
+      categoryPages,
+      examLevels,
+      learningPaths,
     ] = await Promise.all([
       db.collection('users').countDocuments({ role: 'STUDENT' }),
       db.collection('users').countDocuments({ role: 'STUDENT', isActive: true }),
@@ -107,19 +124,37 @@ export class AdminRepository {
       db.collection('admin_theory').countDocuments({}),
       db.collection('admin_game_sequences').countDocuments({}),
       db.collection('admin_audit_logs').find({}).sort({ createdAt: -1 }).limit(8).toArray(),
+      db.collection('admin_category_pages').find({}).toArray(),
+      db.collection('admin_exam_levels').find({}).toArray(),
+      db.collection('admin_learning_paths').find({}).toArray(),
     ]);
+
+    const tracks = categoryPages.flatMap((page) =>
+      Array.isArray(page.subCategories) ? page.subCategories : [],
+    );
+    const publishedTracks = categoryPages
+      .filter((page) => String(page.status ?? 'PUBLISHED') === 'PUBLISHED')
+      .flatMap((page) => (Array.isArray(page.subCategories) ? page.subCategories : []));
+    const embeddedQuestions = examLevels.reduce(
+      (sum, level) => sum + (Array.isArray(level.questions) ? level.questions.length : 0),
+      0,
+    );
+    const publishedEmbeddedQuestions = examLevels
+      .filter((level) => String(level.status ?? '') === 'PUBLISHED')
+      .reduce((sum, level) => sum + (Array.isArray(level.questions) ? level.questions.length : 0), 0);
+    const liveSequences = learningPaths.filter((path) => path.isTemplate !== true).length;
 
     return {
       totalStudents,
       activeStudents,
-      publishedCourses,
-      totalCourses,
-      totalQuestions,
-      publishedQuestions,
+      publishedCourses: publishedCourses + publishedTracks.length,
+      totalCourses: totalCourses + tracks.length,
+      totalQuestions: totalQuestions + embeddedQuestions,
+      publishedQuestions: publishedQuestions + publishedEmbeddedQuestions,
       draftQuestions,
       pendingReviewQuestions,
       totalTheoryLessons,
-      totalGameSequences,
+      totalGameSequences: totalGameSequences + liveSequences,
       recentActivities: recentDocs.map((doc) => ({
         id: doc._id.toHexString(),
         action: String(doc.action ?? 'UPDATE'),
@@ -935,6 +970,96 @@ export class AdminRepository {
     });
   }
 
+  async listUserManagement() {
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const [users, courses, wallets] = await Promise.all([
+      db.collection('users').find({}).sort({ createdAt: -1 }).toArray(),
+      db.collection('user_started_courses').find({}).toArray(),
+      db.collection('user_economy_wallets').find({}).toArray(),
+    ]);
+    const courseStats = new Map<string, { courses: number; xp: number; levels: number }>();
+    for (const course of courses) {
+      const id = String(course.userId ?? '');
+      const prev = courseStats.get(id) ?? { courses: 0, xp: 0, levels: 0 };
+      const done = Array.isArray(course.completedLevelNumbers) ? course.completedLevelNumbers.length : 0;
+      courseStats.set(id, {
+        courses: prev.courses + 1,
+        xp: prev.xp + Number(course.xpEarned ?? 0),
+        levels: prev.levels + done,
+      });
+    }
+    const walletByUser = new Map(wallets.map((wallet) => [String(wallet.userId ?? ''), wallet]));
+    return {
+      users: users.map((user) => {
+        const id = user._id.toHexString();
+        const progress = courseStats.get(id) ?? { courses: 0, xp: 0, levels: 0 };
+        const wallet = walletByUser.get(id);
+        const expires = user.verificationCodeExpiresAt
+          ? new Date(user.verificationCodeExpiresAt as string | Date)
+          : null;
+        const emailVerified = user.emailVerified !== false;
+        const hasCode = Boolean(user.verificationCode);
+        const otpStatus = emailVerified
+          ? 'verified'
+          : hasCode && expires && expires.getTime() > now.getTime()
+            ? 'pending'
+            : hasCode
+              ? 'expired'
+              : 'none';
+        return {
+          id,
+          email: String(user.email ?? ''),
+          displayName: String(user.displayName ?? ''),
+          role: String(user.role ?? 'STUDENT'),
+          targetTrack: String(user.targetTrack ?? ''),
+          locale: String(user.locale ?? 'en'),
+          isActive: user.isActive !== false,
+          emailVerified,
+          pendingApproval: !emailVerified,
+          authProvider: String(user.authProvider ?? 'LOCAL'),
+          googleLinked: Boolean(user.googleId),
+          otpStatus,
+          lastOtpSentAt: user.lastOtpSentAt ? new Date(user.lastOtpSentAt as string | Date).toISOString() : null,
+          otpExpiresAt: expires ? expires.toISOString() : null,
+          otpAttempts: Number(user.otpAttempts ?? 0),
+          planId: String(wallet?.planId ?? 'FREE'),
+          hearts: Number(wallet?.hearts ?? 0),
+          gems: Number(wallet?.gems ?? 0),
+          diamonds: Number(wallet?.diamonds ?? 0),
+          streak: Number(wallet?.currentStreak ?? 0),
+          courses: progress.courses,
+          xp: progress.xp,
+          levelsCompleted: progress.levels,
+          createdAt: user.createdAt ? new Date(user.createdAt as string | Date).toISOString() : '',
+          updatedAt: user.updatedAt ? new Date(user.updatedAt as string | Date).toISOString() : '',
+        };
+      }),
+    };
+  }
+
+  async approveUser(userId: string) {
+    if (!ObjectId.isValid(userId)) throw new NotFoundException('User not found.');
+    const db = await this.mongo.getDb();
+    const updated = await db.collection('users').findOneAndUpdate(
+      { _id: new ObjectId(userId) },
+      {
+        $set: {
+          emailVerified: true,
+          isActive: true,
+          verificationCode: null,
+          verificationCodeExpiresAt: null,
+          otpAttempts: 0,
+          updatedAt: new Date(),
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    if (!updated) throw new NotFoundException('User not found.');
+    await this.recordAudit('APPROVE_USER', 'USER', String(updated.email ?? userId));
+    return { id: userId, email: String(updated.email ?? ''), emailVerified: true, isActive: true };
+  }
+
   async createUser(dto: CreateAdminUserDto) {
     const db = await this.mongo.getDb();
     const email = dto.email.toLowerCase().trim();
@@ -949,14 +1074,20 @@ export class AdminRepository {
       email,
       passwordHash: `${salt}:${derived}`,
       displayName: dto.displayName.trim(),
-      role: dto.role || 'TEACHER',
+      role: dto.role || 'STUDENT',
       targetTrack: dto.targetTrack ?? 'JLPT_N5',
       locale: dto.locale ?? 'en',
       isActive: true,
+      emailVerified: true,
+      authProvider: 'LOCAL',
+      verificationCode: null,
+      verificationCodeExpiresAt: null,
+      otpAttempts: 0,
       createdAt: now,
       updatedAt: now,
     };
     const res = await db.collection('users').insertOne(doc);
+    await this.initializeVerifiedUserWallet(res.insertedId.toHexString(), now);
     await this.recordAudit('CREATE_USER', 'USER', `${doc.displayName} (${doc.role})`);
     return {
       id: res.insertedId.toHexString(),
@@ -966,8 +1097,53 @@ export class AdminRepository {
       targetTrack: doc.targetTrack,
       locale: doc.locale,
       isActive: doc.isActive,
+      emailVerified: true,
       createdAt: now.toISOString(),
     };
+  }
+
+  private async initializeVerifiedUserWallet(userId: string, now: Date) {
+    const db = await this.mongo.getDb();
+    const [subCfgDoc, ecoCfgDoc] = await Promise.all([
+      db.collection('admin_subscription_config').findOne({ key: 'GLOBAL' }),
+      db.collection('admin_economy_config').findOne({ key: 'GLOBAL' }),
+    ]);
+    const subCfg = normalizeGlobalSubscriptionConfig(subCfgDoc as Record<string, unknown> | null);
+    const freePlan = subCfg.plans.find((plan) => plan.planId === 'FREE') ?? subCfg.plans[0];
+    const maxHearts = Math.max(1, Number(ecoCfgDoc?.maxHearts ?? 5));
+    const welcomeGems = Math.max(0, Number(ecoCfgDoc?.welcomeGems ?? 250));
+    const todayKey = now.toISOString().slice(0, 10);
+    await db.collection('user_economy_wallets').updateOne(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          hearts: maxHearts,
+          gems: welcomeGems,
+          planId: 'FREE',
+          diamonds: freePlan?.welcomeDiamonds ?? 100,
+          freeQuestionsRemaining: freePlan?.welcomeFreeQuestions ?? 20,
+          totalQuestionsAnswered: 0,
+          lastDailyDiamondsDate: todayKey,
+          subscriptionInitialized: true,
+          subscriptionUpdatedAt: now,
+          lastRefillAnchorAt: null,
+          unlimitedHeartsUntil: null,
+          claimedKeys: [],
+          currentStreak: 0,
+          longestStreak: 0,
+          streakFreezes: 0,
+          activeDates: [],
+          frozenDates: [],
+          dailyXpByDate: {},
+          dailyGoalTier: 'REGULAR',
+          dailyGoalXp: 20,
+          dailyGoalRewardedDates: [],
+          createdAt: now,
+        },
+      },
+      { upsert: true },
+    );
   }
 
   async updateUser(id: string, dto: UpdateAdminUserDto) {
@@ -994,14 +1170,129 @@ export class AdminRepository {
     };
   }
 
-  async deleteUser(id: string) {
+  async getSystemSettings() {
     const db = await this.mongo.getDb();
-    const res = await db.collection('users').deleteOne({ _id: new ObjectId(id) });
-    if (res.deletedCount === 0) {
+    const doc = await db.collection('admin_system_settings').findOne({ key: 'GLOBAL' });
+    return {
+      platformName: String(doc?.platformName ?? 'Knowmili').trim() || 'Knowmili',
+      supportEmail: String(doc?.supportEmail ?? 'admin@knowmili.local').trim() || 'admin@knowmili.local',
+      maintenanceMode: doc?.maintenanceMode === true,
+      allowRegistration: doc?.allowRegistration !== false,
+      requireEmailVerification: doc?.requireEmailVerification !== false,
+      defaultLocale: String(doc?.defaultLocale ?? 'en').trim() || 'en',
+      maxOtpAttempts: Math.min(20, Math.max(1, Number(doc?.maxOtpAttempts ?? 5))),
+      updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async saveSystemSettings(dto: {
+    platformName?: string;
+    supportEmail?: string;
+    maintenanceMode?: boolean;
+    allowRegistration?: boolean;
+    requireEmailVerification?: boolean;
+    defaultLocale?: string;
+    maxOtpAttempts?: number;
+  }) {
+    const current = await this.getSystemSettings();
+    const next = {
+      key: 'GLOBAL',
+      platformName: String(dto.platformName ?? current.platformName).trim() || current.platformName,
+      supportEmail: String(dto.supportEmail ?? current.supportEmail).trim() || current.supportEmail,
+      maintenanceMode: dto.maintenanceMode ?? current.maintenanceMode,
+      allowRegistration: dto.allowRegistration ?? current.allowRegistration,
+      requireEmailVerification: dto.requireEmailVerification ?? current.requireEmailVerification,
+      defaultLocale: String(dto.defaultLocale ?? current.defaultLocale).trim() || current.defaultLocale,
+      maxOtpAttempts: Math.min(20, Math.max(1, Number(dto.maxOtpAttempts ?? current.maxOtpAttempts))),
+      updatedAt: new Date(),
+    };
+    const db = await this.mongo.getDb();
+    await db.collection('admin_system_settings').updateOne(
+      { key: 'GLOBAL' },
+      { $set: next },
+      { upsert: true },
+    );
+    await this.recordAudit('SAVE_SYSTEM_SETTINGS', 'SYSTEM', next.platformName);
+    return {
+      ...next,
+      updatedAt: next.updatedAt.toISOString(),
+    };
+  }
+
+  async removeSystemUser(userId: string, confirmEmail: string, actorUserId?: string) {
+    if (!ObjectId.isValid(userId)) {
+      throw new BadRequestException('User id is not valid.');
+    }
+    const db = await this.mongo.getDb();
+    const user = await db.collection('users').findOne({ _id: new ObjectId(userId) });
+    if (!user) {
+      throw new NotFoundException(`User "${userId}" not found`);
+    }
+    const email = String(user.email ?? '').toLowerCase().trim();
+    if (email !== confirmEmail.toLowerCase().trim()) {
+      throw new BadRequestException('Type the account email exactly to confirm removal.');
+    }
+    if (actorUserId && actorUserId === userId) {
+      throw new BadRequestException('You cannot remove the account you are signed in with.');
+    }
+    await this.assertNotLastOperator(userId, String(user.role ?? ''));
+    const removed = await this.purgeUserData(userId);
+    await this.recordAudit('REMOVE_USER', 'USER', email);
+    return { deleted: true, id: userId, email, removed };
+  }
+
+  async deleteUser(id: string) {
+    if (!ObjectId.isValid(id)) {
+      throw new BadRequestException('User id is not valid.');
+    }
+    const db = await this.mongo.getDb();
+    const user = await db.collection('users').findOne({ _id: new ObjectId(id) });
+    if (!user) {
       throw new NotFoundException(`User "${id}" not found`);
     }
-    await this.recordAudit('DELETE_USER', 'USER', id);
-    return { deleted: true, id };
+    await this.assertNotLastOperator(id, String(user.role ?? ''));
+    const removed = await this.purgeUserData(id);
+    await this.recordAudit('DELETE_USER', 'USER', String(user.email ?? id));
+    return { deleted: true, id, removed };
+  }
+
+  private async assertNotLastOperator(userId: string, role: string) {
+    if (role !== 'ADMIN') return;
+    const db = await this.mongo.getDb();
+    const operators = await db
+      .collection('users')
+      .find({ role: 'ADMIN', isActive: { $ne: false } })
+      .project({ _id: 1 })
+      .toArray();
+    const others = operators.filter((row) => row._id.toHexString() !== userId);
+    if (others.length === 0) {
+      throw new ConflictException('The last active admin account cannot be removed.');
+    }
+  }
+
+  private async purgeUserData(userId: string) {
+    const db = await this.mongo.getDb();
+    const collections = [
+      'user_economy_wallets',
+      'user_started_courses',
+      'user_course_time',
+      'user_course_bookmarks',
+      'user_lesson_free_passes',
+      'user_course_subscriptions',
+      'user_alphabet_progress',
+      'user_reading_progress',
+      'user_notification_states',
+      'user_mistake_questions',
+      'checkout_payments',
+    ];
+    const removed: Record<string, number> = {};
+    for (const name of collections) {
+      const result = await db.collection(name).deleteMany({ userId });
+      removed[name] = result.deletedCount;
+    }
+    const userResult = await db.collection('users').deleteOne({ _id: new ObjectId(userId) });
+    removed.users = userResult.deletedCount;
+    return removed;
   }
 
   async listStudentEnrollments() {
@@ -1935,6 +2226,9 @@ export class AdminRepository {
       maxStreakFreezes: Math.max(1, Number(doc?.maxStreakFreezes ?? 2)),
       gemRewardDailyGoalMet: Math.max(0, Number(doc?.gemRewardDailyGoalMet ?? 20)),
       gemRewardStreakMilestone7: Math.max(0, Number(doc?.gemRewardStreakMilestone7 ?? 50)),
+      dailyGemGiftEnabled: doc?.dailyGemGiftEnabled !== false,
+      dailyGemGiftAmount: Math.max(0, Number(doc?.dailyGemGiftAmount ?? 20)),
+      heartsOnLevelComplete: Math.max(0, Number(doc?.heartsOnLevelComplete ?? 4)),
       updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
     };
   }
@@ -1985,6 +2279,15 @@ export class AdminRepository {
       gemRewardStreakMilestone7: Math.max(
         0,
         Number(dto.gemRewardStreakMilestone7 ?? current.gemRewardStreakMilestone7),
+      ),
+      dailyGemGiftEnabled:
+        dto.dailyGemGiftEnabled === undefined
+          ? current.dailyGemGiftEnabled
+          : Boolean(dto.dailyGemGiftEnabled),
+      dailyGemGiftAmount: Math.max(0, Number(dto.dailyGemGiftAmount ?? current.dailyGemGiftAmount)),
+      heartsOnLevelComplete: Math.max(
+        0,
+        Number(dto.heartsOnLevelComplete ?? current.heartsOnLevelComplete),
       ),
       updatedAt: now,
     };
@@ -2964,6 +3267,92 @@ export class AdminRepository {
     };
   }
 
+  async applySubscriptionBenefits(rawPlanId: string) {
+    const db = await this.mongo.getDb();
+    const configDoc = await db.collection('admin_subscription_config').findOne({ key: 'GLOBAL' });
+    const config = normalizeGlobalSubscriptionConfig(configDoc as Record<string, unknown> | null);
+    const planId = normalizePlanId(rawPlanId, 'FREE');
+    const plan = config.plans.find((item) => item.planId === planId);
+    if (!plan) {
+      throw new NotFoundException('Plan not found');
+    }
+
+    const [studentDocs, walletDocs, ecoCfgDoc] = await Promise.all([
+      db.collection('users').find({ role: 'STUDENT', isActive: { $ne: false } }).toArray(),
+      db.collection('user_economy_wallets').find({}).toArray(),
+      db.collection('admin_economy_config').findOne({ key: 'GLOBAL' }),
+    ]);
+
+    const walletByUid = new Map<string, Record<string, unknown>>();
+    for (const wallet of walletDocs) {
+      const uid = String(wallet.userId ?? '').trim();
+      if (uid) walletByUid.set(uid, wallet as Record<string, unknown>);
+    }
+
+    const targets = new Map<string, { diamonds: number; freeQuestions: number }>();
+    const consider = (uid: string, wallet?: Record<string, unknown>) => {
+      if (!uid) return;
+      const currentPlan = normalizePlanId(wallet?.planId, 'FREE');
+      if (currentPlan !== plan.planId) return;
+      targets.set(uid, {
+        diamonds: Math.max(0, Math.round(Number(wallet?.diamonds ?? 0))),
+        freeQuestions: Math.max(0, Math.round(Number(wallet?.freeQuestionsRemaining ?? 0))),
+      });
+    };
+
+    for (const [uid, wallet] of walletByUid) consider(uid, wallet);
+    for (const student of studentDocs) consider(student._id.toHexString(), walletByUid.get(student._id.toHexString()));
+
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const maxHearts = Math.max(1, Number(ecoCfgDoc?.maxHearts ?? 5));
+    const welcomeGems = Math.max(0, Number(ecoCfgDoc?.welcomeGems ?? 250));
+    const walletsCol = db.collection('user_economy_wallets');
+
+    for (const [userId, current] of targets) {
+      await walletsCol.updateOne(
+        { userId },
+        {
+          $set: {
+            planId: plan.planId,
+            diamonds: Math.max(current.diamonds, plan.welcomeDiamonds),
+            freeQuestionsRemaining: Math.max(current.freeQuestions, plan.welcomeFreeQuestions),
+            subscriptionInitialized: true,
+            subscriptionUpdatedAt: now,
+            updatedAt: now,
+          },
+          $setOnInsert: {
+            userId,
+            hearts: maxHearts,
+            gems: welcomeGems,
+            totalQuestionsAnswered: 0,
+            lastDailyDiamondsDate: todayKey,
+            createdAt: now,
+          },
+        },
+        { upsert: true },
+      );
+    }
+
+    await this.recordAudit(
+      'APPLY_SUBSCRIPTION_BENEFITS',
+      'SUBSCRIPTION_CONFIG',
+      `${plan.name} benefits applied to ${targets.size} users`,
+    );
+
+    return {
+      planId: plan.planId,
+      planName: plan.name,
+      studentsUpdated: targets.size,
+      welcomeDiamonds: plan.welcomeDiamonds,
+      welcomeFreeQuestions: plan.welcomeFreeQuestions,
+      dailyDiamonds: plan.dailyDiamonds,
+      diamondCostPerQuestion: plan.diamondCostPerQuestion,
+      unlimitedQuestions: plan.unlimitedQuestions,
+      unlimitedHearts: plan.unlimitedHearts,
+    };
+  }
+
   async adminManualUpdateUserSubscription(dto: AdminManualUserSubscriptionDto) {
     const db = await this.mongo.getDb();
     const userId = dto.userId.trim();
@@ -3133,6 +3522,750 @@ export class AdminRepository {
     );
 
     return this.getAdminSubscriptionsOverview();
+  }
+
+  async listRecentActivities(limit = 80) {
+    const db = await this.mongo.getDb();
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const docs = await db
+      .collection('admin_audit_logs')
+      .find({})
+      .sort({ createdAt: -1 })
+      .limit(safeLimit)
+      .toArray();
+    return {
+      total: await db.collection('admin_audit_logs').countDocuments({}),
+      items: docs.map((doc) => ({
+        id: doc._id.toHexString(),
+        action: String(doc.action ?? 'UPDATE'),
+        entityType: String(doc.entityType ?? 'SYSTEM'),
+        label: String(doc.label ?? ''),
+        createdAt: this.toIso(doc.createdAt),
+      })),
+    };
+  }
+
+  async getPlatformAnalytics() {
+    const db = await this.mongo.getDb();
+    const [
+      users,
+      wallets,
+      startedCourses,
+      alphabetProgress,
+      readingProgress,
+      categoryPages,
+      categories,
+      countries,
+      examLevels,
+      theoryDocs,
+      learningPaths,
+      payments,
+      alphabetPractices,
+      readingPractices,
+      vocabularyBanks,
+      kanjiBanks,
+      standaloneQuestions,
+      courseTimes,
+    ] = await Promise.all([
+      db.collection('users').find({}).toArray(),
+      db.collection('user_economy_wallets').find({}).toArray(),
+      db.collection('user_started_courses').find({}).toArray(),
+      db.collection('user_alphabet_progress').find({}).toArray(),
+      db.collection('user_reading_progress').find({}).toArray(),
+      db.collection('admin_category_pages').find({}).toArray(),
+      db.collection('admin_course_categories').find({}).toArray(),
+      db.collection('admin_countries').find({}).toArray(),
+      db.collection('admin_exam_levels').find({}).toArray(),
+      db.collection('admin_theory').find({}).toArray(),
+      db.collection('admin_learning_paths').find({}).toArray(),
+      db.collection('checkout_payments').find({}).sort({ createdAt: -1 }).toArray(),
+      db.collection('admin_foundation_alphabet').countDocuments({}),
+      db.collection('admin_foundation_reading').countDocuments({}),
+      db.collection('admin_vocabulary_banks').countDocuments({}),
+      db.collection('admin_kanji_banks').countDocuments({}),
+      db.collection('admin_questions').countDocuments({}),
+      db.collection('user_course_time').find({}).toArray(),
+    ]);
+
+    const dayKeys = this.lastDayKeys(14);
+    const daySet = new Set(dayKeys);
+    const learnersByDay = new Map<string, Set<string>>(dayKeys.map((day) => [day, new Set()]));
+    const xpByDay = new Map<string, number>(dayKeys.map((day) => [day, 0]));
+    const updatesByDay = new Map<string, number>(dayKeys.map((day) => [day, 0]));
+
+    const noteActivity = (userId: string, when: unknown, xp = 0) => {
+      const day = this.toDayKey(when);
+      if (!day || !daySet.has(day)) return;
+      if (userId) learnersByDay.get(day)?.add(userId);
+      updatesByDay.set(day, (updatesByDay.get(day) ?? 0) + 1);
+      if (xp > 0) xpByDay.set(day, (xpByDay.get(day) ?? 0) + xp);
+    };
+
+    for (const wallet of wallets) {
+      const userId = String(wallet.userId ?? '');
+      const xpMap = this.asRecord(wallet.dailyXpByDate);
+      for (const [day, xp] of Object.entries(xpMap)) {
+        if (!daySet.has(day)) continue;
+        const amount = Number(xp ?? 0);
+        if (amount > 0) {
+          learnersByDay.get(day)?.add(userId);
+          xpByDay.set(day, (xpByDay.get(day) ?? 0) + amount);
+        }
+      }
+      for (const day of this.asStringList(wallet.activeDates)) {
+        if (daySet.has(day)) learnersByDay.get(day)?.add(userId);
+      }
+    }
+    for (const course of startedCourses) {
+      noteActivity(String(course.userId ?? ''), course.updatedAt, Number(course.xpEarned ?? 0));
+    }
+    for (const row of alphabetProgress) {
+      noteActivity(String(row.userId ?? ''), row.updatedAt, Number(row.xpEarned ?? 0));
+    }
+    for (const row of readingProgress) {
+      noteActivity(String(row.userId ?? ''), row.updatedAt, Number(row.xpEarned ?? 0));
+    }
+
+    const completedLevels = startedCourses.reduce(
+      (sum, course) => sum + this.asNumberList(course.completedLevelNumbers).length,
+      0,
+    );
+    const offeredLevels = startedCourses.reduce(
+      (sum, course) => sum + Number(course.totalLevels ?? 0),
+      0,
+    );
+    const startedWithProgress = startedCourses.filter(
+      (course) => this.asNumberList(course.completedLevelNumbers).length > 0,
+    ).length;
+    const fullyCompleted = startedCourses.filter((course) => {
+      const total = Number(course.totalLevels ?? 0);
+      return total > 0 && this.asNumberList(course.completedLevelNumbers).length >= total;
+    }).length;
+    const courseXp = startedCourses.reduce((sum, course) => sum + Number(course.xpEarned ?? 0), 0);
+    const alphabetXp = alphabetProgress.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0);
+    const readingXp = readingProgress.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0);
+    const readingScores = readingProgress
+      .map((row) => Number(row.accuracyScore ?? NaN))
+      .filter((score) => Number.isFinite(score));
+
+    const students = users.filter((user) => String(user.role ?? '') === 'STUDENT');
+    const walletByUser = new Map(wallets.map((wallet) => [String(wallet.userId ?? ''), wallet]));
+    const startedByUser = new Map<string, number>();
+    for (const course of startedCourses) {
+      const userId = String(course.userId ?? '');
+      startedByUser.set(userId, (startedByUser.get(userId) ?? 0) + 1);
+    }
+
+    const streakBuckets = [
+      { label: 'No streak', count: 0 },
+      { label: '1–3 days', count: 0 },
+      { label: '4–7 days', count: 0 },
+      { label: '8+ days', count: 0 },
+    ];
+    const planCounts = new Map<string, number>();
+    const atRisk: Array<{ id: string; name: string; track: string; planId: string; courses: number }> = [];
+    for (const student of students) {
+      const id = student._id.toHexString();
+      const wallet = walletByUser.get(id);
+      const streak = Number(wallet?.currentStreak ?? 0);
+      const bucket = streak <= 0 ? 0 : streak <= 3 ? 1 : streak <= 7 ? 2 : 3;
+      const streakRow = streakBuckets[bucket];
+      if (streakRow) streakRow.count += 1;
+      const planId = String(wallet?.planId ?? 'FREE');
+      planCounts.set(planId, (planCounts.get(planId) ?? 0) + 1);
+      const courses = startedByUser.get(id) ?? 0;
+      if (courses === 0 && streak <= 0) {
+        atRisk.push({
+          id,
+          name: String(student.displayName ?? 'Student'),
+          track: String(student.targetTrack ?? ''),
+          planId,
+          courses,
+        });
+      }
+    }
+
+    const roles = new Map<string, number>();
+    for (const user of users) {
+      const role = String(user.role ?? 'STUDENT');
+      roles.set(role, (roles.get(role) ?? 0) + 1);
+    }
+    const tracks = new Map<string, number>();
+    for (const student of students) {
+      const track = String(student.targetTrack ?? 'Unset');
+      tracks.set(track, (tracks.get(track) ?? 0) + 1);
+    }
+    const signups = dayKeys.map((day) => ({
+      day,
+      count: students.filter((student) => this.toDayKey(student.createdAt) === day).length,
+    }));
+
+    const subCategories = categoryPages.flatMap((page) => {
+      const items = Array.isArray(page.subCategories) ? page.subCategories : [];
+      return items.map((item) => {
+        const row = this.asRecord(item);
+        return {
+          id: String(row.id ?? ''),
+          title: String(row.title ?? 'Course'),
+          category: String(page.heading ?? page.targetRoute ?? 'Course'),
+        };
+      });
+    });
+
+    const courseRows = subCategories.map((course) => {
+      const enrollments = startedCourses.filter(
+        (row) => String(row.subCategoryId ?? '') === course.id || String(row.subCategoryTitle ?? '') === course.title,
+      );
+      const levels = examLevels.filter(
+        (level) =>
+          String(level.subCategoryId ?? '') === course.id || String(level.subCategoryTitle ?? '') === course.title,
+      );
+      const questions = levels.reduce(
+        (sum, level) => sum + (Array.isArray(level.questions) ? level.questions.length : 0),
+        0,
+      );
+      const learnerIds = new Set(enrollments.map((row) => String(row.userId ?? '')));
+      return {
+        id: course.id || course.title,
+        title: course.title,
+        category: course.category,
+        learners: learnerIds.size,
+        enrollments: enrollments.length,
+        publishedLevels: levels.filter((level) => String(level.status ?? '') === 'PUBLISHED').length,
+        totalLevels: levels.length,
+        questions,
+        completedLevels: enrollments.reduce(
+          (sum, row) => sum + this.asNumberList(row.completedLevelNumbers).length,
+          0,
+        ),
+        xp: enrollments.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0),
+        lastActivity: enrollments
+          .map((row) => this.toIso(row.updatedAt))
+          .sort()
+          .at(-1) ?? null,
+      };
+    });
+    courseRows.sort((a, b) => b.learners - a.learners || b.questions - a.questions);
+
+    const levelRows = examLevels
+      .map((level) => ({
+        id: level._id.toHexString(),
+        title: String(level.levelTitle ?? level.subCategoryTitle ?? 'Level'),
+        course: String(level.subCategoryTitle ?? ''),
+        levelNumber: Number(level.levelNumber ?? 0),
+        status: String(level.status ?? 'DRAFT'),
+        questions: Array.isArray(level.questions) ? level.questions.length : 0,
+      }))
+      .sort((a, b) => a.course.localeCompare(b.course) || a.levelNumber - b.levelNumber);
+
+    const succeededPayments = payments.filter((payment) => String(payment.status ?? '') === 'SUCCEEDED');
+    const revenueUsd = succeededPayments.reduce((sum, payment) => sum + Number(payment.amountUsd ?? 0), 0);
+
+    return {
+      generatedAt: new Date().toISOString(),
+      learning: {
+        activeLearners14d: new Set(
+          dayKeys.flatMap((day) => Array.from(learnersByDay.get(day) ?? [])),
+        ).size,
+        enrollments: startedCourses.length,
+        completedLevels,
+        offeredLevels,
+        startedWithProgress,
+        fullyCompleted,
+        xpEarned: courseXp + alphabetXp + readingXp,
+        alphabetSessions: alphabetProgress.length,
+        readingSessions: readingProgress.length,
+        averageReadingAccuracy:
+          readingScores.length > 0
+            ? Math.round(readingScores.reduce((sum, score) => sum + score, 0) / readingScores.length)
+            : null,
+        series: dayKeys.map((day) => ({
+          day,
+          learners: learnersByDay.get(day)?.size ?? 0,
+          xp: xpByDay.get(day) ?? 0,
+          updates: updatesByDay.get(day) ?? 0,
+        })),
+      },
+      students: {
+        totalUsers: users.length,
+        totalStudents: students.length,
+        activeStudents: students.filter((student) => student.isActive !== false).length,
+        roles: Array.from(roles, ([role, count]) => ({ role, count })).sort((a, b) => b.count - a.count),
+        tracks: Array.from(tracks, ([track, count]) => ({ track, count })).sort((a, b) => b.count - a.count),
+        plans: Array.from(planCounts, ([planId, count]) => ({ planId, count })).sort((a, b) => b.count - a.count),
+        streaks: streakBuckets,
+        signups,
+        atRisk,
+        studying: users.filter((user) => (startedByUser.get(user._id.toHexString()) ?? 0) > 0).length,
+        notStudying: users.filter((user) => (startedByUser.get(user._id.toHexString()) ?? 0) === 0).length,
+        roster: users.map((user) => {
+          const id = user._id.toHexString();
+          const wallet = walletByUser.get(id);
+          const mine = courseTimes.filter((row) => String(row.userId ?? '') === id);
+          const studyMs = mine.reduce(
+            (sum, row) => sum + courseTimeView(row as CourseTimeDoc, new Date()).activeMs,
+            0,
+          );
+          const courses = startedByUser.get(id) ?? 0;
+          return {
+            id,
+            name: String(user.displayName ?? 'User'),
+            email: String(user.email ?? ''),
+            role: String(user.role ?? 'STUDENT'),
+            planId: String(wallet?.planId ?? 'FREE'),
+            courses,
+            studying: courses > 0,
+            studyMs,
+            streak: Number(wallet?.currentStreak ?? 0),
+            createdAt: this.toIso(user.createdAt),
+          };
+        }),
+      },
+      content: {
+        countries: countries.length,
+        categories: categories.length,
+        courses: subCategories.length,
+        examLevels: examLevels.length,
+        publishedExamLevels: examLevels.filter((level) => String(level.status ?? '') === 'PUBLISHED').length,
+        examQuestions: levelRows.reduce((sum, level) => sum + level.questions, 0),
+        standaloneQuestions,
+        theoryLessons: theoryDocs.length,
+        publishedTheory: theoryDocs.filter((doc) => String(doc.status ?? '') === 'PUBLISHED').length,
+        learningPaths: learningPaths.filter((path) => path.isTemplate !== true).length,
+        pathTemplates: learningPaths.filter((path) => path.isTemplate === true).length,
+        alphabetPractices,
+        readingPractices,
+        vocabularyBanks,
+        kanjiBanks,
+        levels: levelRows,
+        theory: theoryDocs.map((doc) => ({
+          id: doc._id.toHexString(),
+          title: String(doc.title ?? 'Theory'),
+          status: String(doc.status ?? 'DRAFT'),
+          course: String(doc.subCategoryTitle ?? doc.categoryTitle ?? ''),
+        })),
+      },
+      courses: {
+        rows: courseRows,
+        payments: succeededPayments.slice(0, 12).map((payment) => ({
+          id: payment._id.toHexString(),
+          label: String(payment.planName ?? payment.subCategoryTitle ?? 'Payment'),
+          course: String(payment.subCategoryTitle ?? ''),
+          amountUsd: Number(payment.amountUsd ?? 0),
+          billing: String(payment.billing ?? ''),
+          createdAt: this.toIso(payment.createdAt),
+        })),
+        revenueUsd: Math.round(revenueUsd * 100) / 100,
+        succeededPayments: succeededPayments.length,
+      },
+    };
+  }
+
+  async getStudentDetail(userId: string) {
+    if (!ObjectId.isValid(userId)) {
+      throw new NotFoundException('Student not found.');
+    }
+    const db = await this.mongo.getDb();
+    const user = await db.collection('users').findOne({ _id: new ObjectId(userId) });
+    if (!user) throw new NotFoundException('Student not found.');
+    const [wallet, courses, times, payments, alphabet, reading] = await Promise.all([
+      db.collection('user_economy_wallets').findOne({ userId }),
+      db.collection('user_started_courses').find({ userId }).toArray(),
+      db.collection('user_course_time').find({ userId }).toArray(),
+      db.collection('checkout_payments').find({ userId }).sort({ createdAt: -1 }).limit(12).toArray(),
+      db.collection('user_alphabet_progress').find({ userId }).toArray(),
+      db.collection('user_reading_progress').find({ userId }).toArray(),
+    ]);
+    const now = new Date();
+    const todayKey = now.toISOString().slice(0, 10);
+    const xpMap =
+      wallet?.dailyXpByDate && typeof wallet.dailyXpByDate === 'object'
+        ? (wallet.dailyXpByDate as Record<string, unknown>)
+        : {};
+    const timeByCourse = new Map(times.map((row) => [String(row.subCategoryId ?? ''), row]));
+    const courseIds = new Set<string>([
+      ...courses.map((row) => String(row.subCategoryId ?? '')),
+      ...times.map((row) => String(row.subCategoryId ?? '')),
+    ]);
+    return {
+      profile: {
+        id: user._id.toHexString(),
+        name: String(user.displayName ?? 'User'),
+        email: String(user.email ?? ''),
+        role: String(user.role ?? 'STUDENT'),
+        track: String(user.targetTrack ?? ''),
+        active: user.isActive !== false,
+        createdAt: this.toIso(user.createdAt),
+      },
+      wallet: {
+        planId: String(wallet?.planId ?? 'FREE'),
+        hearts: Number(wallet?.hearts ?? 0),
+        gems: Number(wallet?.gems ?? 0),
+        diamonds: Number(wallet?.diamonds ?? 0),
+        streak: Number(wallet?.currentStreak ?? 0),
+        todayXp: Number(xpMap[todayKey] ?? 0),
+        freeQuestions: Number(wallet?.freeQuestionsRemaining ?? 0),
+      },
+      courses: Array.from(courseIds)
+        .filter(Boolean)
+        .map((id) => {
+          const course = courses.find((row) => String(row.subCategoryId ?? '') === id);
+          const time = timeByCourse.get(id);
+          const view = time ? courseTimeView(time as CourseTimeDoc, now, todayKey) : null;
+          const completed = this.asNumberList(course?.completedLevelNumbers).length;
+          const total = Number(course?.totalLevels ?? 0);
+          return {
+            subCategoryId: id,
+            title: String(course?.subCategoryTitle ?? 'Course'),
+            completedLevels: completed,
+            totalLevels: total,
+            xpEarned: Number(course?.xpEarned ?? 0),
+            progressPercent: total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0,
+            courseStartedAt: view?.courseStartedAt ?? this.toIso(course?.createdAt),
+            courseFinishedAt: view?.courseFinishedAt ?? null,
+            courseSpanMs: view?.courseSpanMs ?? 0,
+            activeMs: view?.activeMs ?? 0,
+            todayMs: view?.todayMs ?? 0,
+            days: view?.days ?? [],
+            levels: this.normalizeLevelProgress(course?.levelProgress),
+          };
+        }),
+      payments: payments.map((payment) => ({
+        id: payment._id.toHexString(),
+        label: String(payment.planName ?? 'Payment'),
+        amountUsd: Number(payment.amountUsd ?? 0),
+        status: String(payment.status ?? ''),
+        createdAt: this.toIso(payment.createdAt),
+      })),
+      practice: {
+        alphabetSessions: alphabet.length,
+        alphabetXp: alphabet.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0),
+        readingSessions: reading.length,
+        readingXp: reading.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0),
+      },
+    };
+  }
+
+  private lastDayKeys(count: number): string[] {
+    const keys: string[] = [];
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    for (let offset = count - 1; offset >= 0; offset -= 1) {
+      const day = new Date(today);
+      day.setUTCDate(today.getUTCDate() - offset);
+      keys.push(day.toISOString().slice(0, 10));
+    }
+    return keys;
+  }
+
+  private toIso(value: unknown): string {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+    const parsed = new Date(String(value ?? ''));
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+  }
+
+  private toDayKey(value: unknown): string {
+    const iso = this.toIso(value);
+    return iso ? iso.slice(0, 10) : '';
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  }
+
+  private asStringList(value: unknown): string[] {
+    return Array.isArray(value) ? value.map((item) => String(item)) : [];
+  }
+
+  private normalizeLevelProgress(value: unknown) {
+    if (!Array.isArray(value)) return [];
+    return value.map((item) => {
+      const row = item as Record<string, unknown>;
+      return {
+        levelNumber: Number(row.levelNumber ?? 0),
+        questionCount: Number(row.questionCount ?? 0),
+        questionsDone: Number(row.questionsDone ?? 0),
+        repracticeCount: Number(row.repracticeCount ?? 0),
+      };
+    });
+  }
+
+  private asNumberList(value: unknown): number[] {
+    return Array.isArray(value) ? value.map((item) => Number(item)).filter((item) => Number.isFinite(item)) : [];
+  }
+
+  async listCourseDurations() {
+    const db = await this.mongo.getDb();
+    const [pages, levels, saved, categories] = await Promise.all([
+      db.collection('admin_category_pages').find({}).toArray(),
+      db.collection('admin_exam_levels').find({}).toArray(),
+      db.collection('admin_course_durations').find({}).toArray(),
+      db.collection('admin_course_categories').find({}).toArray(),
+    ]);
+    const savedByCourse = new Map(saved.map((doc) => [String(doc.subCategoryId ?? ''), doc]));
+    const courses: Array<{
+      subCategoryId: string;
+      title: string;
+      categoryTitle: string;
+      publishedQuestions: number;
+      questionCount: number;
+    }> = [];
+    const seen = new Set<string>();
+    for (const page of pages) {
+      const pageCatId = String(page.categoryId ?? '');
+      const targetRoute = String(page.targetRoute ?? '');
+      const matchedCat = categories.find(
+        (category) =>
+          category._id.toHexString() === pageCatId || String(category.ctaLink ?? '') === targetRoute,
+      );
+      const categoryTitle = String(matchedCat?.title ?? page.heading ?? targetRoute ?? 'Course');
+      const subs = Array.isArray(page.subCategories) ? page.subCategories : [];
+      for (const sub of subs) {
+        const row = sub as Record<string, unknown>;
+        const id = String(row.id ?? '').trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        courses.push({
+          subCategoryId: id,
+          title: String(row.title ?? 'Course'),
+          categoryTitle,
+          publishedQuestions: 0,
+          questionCount: 0,
+        });
+      }
+    }
+    for (const level of levels) {
+      const id = String(level.subCategoryId ?? '').trim();
+      if (!id) continue;
+      const questions = Array.isArray(level.questions) ? level.questions.length : 0;
+      let course = courses.find((item) => item.subCategoryId === id);
+      if (!course) {
+        course = {
+          subCategoryId: id,
+          title: String(level.subCategoryTitle ?? 'Course'),
+          categoryTitle: 'Course',
+          publishedQuestions: 0,
+          questionCount: 0,
+        };
+        courses.push(course);
+        seen.add(id);
+      }
+      course.questionCount += questions;
+      if (String(level.status ?? '') === 'PUBLISHED') course.publishedQuestions += questions;
+    }
+
+    return {
+      courses: courses.map((course) => {
+        const doc = savedByCourse.get(course.subCategoryId);
+        const minutesPerQuestion = Math.max(1, Number(doc?.minutesPerQuestion ?? 3));
+        const minutesPerStudyDay = Math.max(1, Number(doc?.minutesPerStudyDay ?? 25));
+        const studyDaysPerWeek = Math.max(1, Math.min(7, Number(doc?.studyDaysPerWeek ?? 5)));
+        const counted = course.publishedQuestions || course.questionCount;
+        const totalMinutes = counted * minutesPerQuestion;
+        const plans = (doc ? normalizeDurationPlans(doc.plans) : defaultDurationPlans()).map((plan) => ({
+          ...plan,
+          ...paceForPlan(counted, totalMinutes, plan.months),
+        }));
+        return {
+          ...course,
+          minutesPerQuestion,
+          minutesPerStudyDay,
+          studyDaysPerWeek,
+          totalMinutes,
+          suggestedMonths: suggestedMonths(
+            counted,
+            minutesPerQuestion,
+            minutesPerStudyDay,
+            studyDaysPerWeek,
+          ),
+          plans,
+        };
+      }),
+    };
+  }
+
+  async saveCourseDuration(dto: SaveCourseDurationDto) {
+    const db = await this.mongo.getDb();
+    const subCategoryId = dto.subCategoryId.trim();
+    if (!subCategoryId) {
+      throw new BadRequestException('Choose a course.');
+    }
+    const plans: DurationPlan[] = normalizeDurationPlans(dto.plans);
+    const now = new Date();
+    const doc = {
+      subCategoryId,
+      minutesPerQuestion: Math.max(1, Math.round(dto.minutesPerQuestion)),
+      minutesPerStudyDay: Math.max(1, Math.round(dto.minutesPerStudyDay)),
+      studyDaysPerWeek: Math.max(1, Math.min(7, Math.round(dto.studyDaysPerWeek))),
+      plans,
+      updatedAt: now,
+    };
+    await db.collection('admin_course_durations').updateOne(
+      { subCategoryId },
+      { $set: doc, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    );
+    const label = plans.map((plan) => `${plan.label} $${plan.priceUsd}`).join(', ');
+    await this.recordAudit('SAVE_COURSE_DURATION', 'COURSE_DURATION', `${subCategoryId}: ${label}`);
+    const listed = await this.listCourseDurations();
+    return listed.courses.find((course) => course.subCategoryId === subCategoryId) ?? doc;
+  }
+
+  async listEmailCampaigns() {
+    const db = await this.mongo.getDb();
+    const docs = await db.collection('admin_email_campaigns').find({}).sort({ createdAt: -1 }).toArray();
+    return {
+      campaigns: docs.map((doc) => ({
+        id: doc._id.toHexString(),
+        name: String(doc.name ?? ''),
+        subject: String(doc.subject ?? ''),
+        body: String(doc.body ?? ''),
+        audience: String(doc.audience ?? 'students'),
+        status: String(doc.status ?? 'draft'),
+        sentCount: Number(doc.sentCount ?? 0),
+        failedCount: Number(doc.failedCount ?? 0),
+        createdAt: doc.createdAt ? new Date(doc.createdAt as Date).toISOString() : '',
+        sentAt: doc.sentAt ? new Date(doc.sentAt as Date).toISOString() : '',
+      })),
+    };
+  }
+
+  async saveEmailCampaign(dto: {
+    id?: string;
+    name: string;
+    subject: string;
+    body: string;
+    audience: 'all' | 'students' | 'free' | 'teachers';
+  }) {
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const fields = {
+      name: dto.name.trim(),
+      subject: dto.subject.trim(),
+      body: dto.body.trim(),
+      audience: dto.audience,
+      updatedAt: now,
+    };
+    if (dto.id && ObjectId.isValid(dto.id)) {
+      const updated = await db.collection('admin_email_campaigns').findOneAndUpdate(
+        { _id: new ObjectId(dto.id) },
+        { $set: fields },
+        { returnDocument: 'after' },
+      );
+      if (!updated) throw new NotFoundException('Campaign not found.');
+      return { id: dto.id, ...fields, status: String(updated.status ?? 'draft') };
+    }
+    const inserted = await db.collection('admin_email_campaigns').insertOne({
+      ...fields,
+      status: 'draft',
+      sentCount: 0,
+      failedCount: 0,
+      createdAt: now,
+    });
+    await this.recordAudit('SAVE_EMAIL_CAMPAIGN', 'MARKETING', fields.name);
+    return { id: inserted.insertedId.toHexString(), ...fields, status: 'draft' };
+  }
+
+  async deleteEmailCampaign(id: string) {
+    if (!ObjectId.isValid(id)) throw new BadRequestException('Campaign id is not valid.');
+    const db = await this.mongo.getDb();
+    const res = await db.collection('admin_email_campaigns').deleteOne({ _id: new ObjectId(id) });
+    if (res.deletedCount === 0) throw new NotFoundException('Campaign not found.');
+    return { deleted: true, id };
+  }
+
+  async sendEmailCampaign(id: string, testTo?: string) {
+    if (!ObjectId.isValid(id)) throw new BadRequestException('Campaign id is not valid.');
+    const db = await this.mongo.getDb();
+    const campaign = await db.collection('admin_email_campaigns').findOne({ _id: new ObjectId(id) });
+    if (!campaign) throw new NotFoundException('Campaign not found.');
+    const audience = String(campaign.audience ?? 'students');
+    const people = testTo?.trim()
+      ? [{ email: testTo.trim(), displayName: 'there' }]
+      : await this.marketingRecipients(audience);
+    const html = this.marketingHtml(String(campaign.subject ?? ''), String(campaign.body ?? ''));
+    let sent = 0;
+    let failed = 0;
+    let configured = true;
+    for (const person of people.slice(0, 200)) {
+      try {
+        const ok = await this.emailService.sendMarketingEmail(person.email, String(campaign.subject ?? 'Knowmili'), html.replace('{{name}}', person.displayName));
+        if (!ok) {
+          configured = false;
+          break;
+        }
+        sent += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    if (!testTo?.trim()) {
+      await db.collection('admin_email_campaigns').updateOne(
+        { _id: campaign._id },
+        {
+          $set: {
+            status: configured && sent > 0 ? 'sent' : 'draft',
+            sentCount: sent,
+            failedCount: failed,
+            recipientCount: people.length,
+            sentAt: configured && sent > 0 ? new Date() : null,
+          },
+        },
+      );
+      await this.recordAudit('SEND_EMAIL_CAMPAIGN', 'MARKETING', String(campaign.name ?? id));
+    }
+    return {
+      id,
+      sent,
+      failed,
+      recipients: people.length,
+      configured,
+      test: Boolean(testTo?.trim()),
+    };
+  }
+
+  async getSocialConfig() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_social_config').findOne({ key: 'GLOBAL' });
+    return {
+      profiles: normalizeSocialProfiles(doc?.profiles),
+      posts: normalizeSocialPosts(doc?.posts),
+    };
+  }
+
+  async saveSocialConfig(profiles: unknown, posts: unknown) {
+    const nextProfiles = normalizeSocialProfiles(profiles);
+    const nextPosts = normalizeSocialPosts(posts);
+    const db = await this.mongo.getDb();
+    await db.collection('admin_social_config').updateOne(
+      { key: 'GLOBAL' },
+      { $set: { key: 'GLOBAL', profiles: nextProfiles, posts: nextPosts, updatedAt: new Date() } },
+      { upsert: true },
+    );
+    await this.recordAudit('SAVE_SOCIAL', 'MARKETING', `${nextProfiles.length} profiles`);
+    return { profiles: nextProfiles, posts: nextPosts };
+  }
+
+  private async marketingRecipients(audience: string) {
+    const { users } = await this.listUserManagement();
+    return users
+      .filter((user) => user.isActive && user.email)
+      .filter((user) => {
+        if (audience === 'students') return user.role === 'STUDENT';
+        if (audience === 'teachers') return user.role === 'TEACHER';
+        if (audience === 'free') return user.planId === 'FREE';
+        return true;
+      })
+      .map((user) => ({ email: user.email, displayName: user.displayName || 'Learner' }));
+  }
+
+  private marketingHtml(subject: string, body: string) {
+    const safe = body
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\n/g, '<br />');
+    return `<div style="font-family:Arial,sans-serif;background:#F6FDE8;padding:24px"><div style="max-width:560px;margin:0 auto;background:#fff;border-radius:24px;padding:28px"><p style="font-size:12px;font-weight:800;letter-spacing:.08em">KNOWMILI</p><h1 style="font-size:22px;margin:8px 0">${subject.replace(/</g, '')}</h1><p style="font-size:14px;line-height:1.6;color:#333">Hi {{name}},</p><p style="font-size:14px;line-height:1.6;color:#333">${safe}</p></div></div>`;
   }
 
   private async recordAudit(action: string, entityType: string, label: string): Promise<void> {
