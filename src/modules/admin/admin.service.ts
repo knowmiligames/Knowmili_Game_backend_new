@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AdminRepository, type AdminOverviewStats } from './admin.repository';
 import type {
+  AdminManualUserSubscriptionDto,
   CreateAdminUserDto,
   CreateCountryDto,
   CreateCourseCategoryDto,
@@ -8,24 +9,62 @@ import type {
   CreateQuestionDto,
   CreateStaffInvitationDto,
   CreateTheoryDto,
+  ReorderAlphabetPracticesDto,
+  ResolveSubscriptionRequestDto,
+  SaveAlphabetLessonArrangementDto,
+  SaveAlphabetPracticeDto,
   SaveCategoryPageDto,
+  SaveEconomyConfigDto,
   SaveExamLevelDto,
   SaveGameSequenceDto,
+  ApplySubscriptionBenefitsDto,
+  SaveGlobalSubscriptionConfigDto,
+  SaveKanjiBankDto,
+  SaveLeaderboardConfigDto,
   SaveLearningPathDto,
+  SaveLearningPathOrganizerDto,
+  SaveNotificationCampaignDto,
+  SaveNotificationSystemConfigDto,
   SaveQuestionTheoryDto,
+  SaveReadingPracticeDto,
   SaveRolePolicyDto,
+  SaveVocabularyBankDto,
+  SaveCourseDurationDto,
+  SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
   UpdateCourseCategoryDto,
   UpdateCourseDto,
+  UpdateNotificationCampaignStatusDto,
+  UpdateUserLeagueTierDto,
 } from './dto/admin.dto';
 
 @Injectable()
 export class AdminService {
   constructor(private readonly adminRepository: AdminRepository) {}
 
+  listCourseDurations() {
+    return this.adminRepository.listCourseDurations();
+  }
+
+  saveCourseDuration(dto: SaveCourseDurationDto) {
+    return this.adminRepository.saveCourseDuration(dto);
+  }
+
   getOverview(): Promise<AdminOverviewStats> {
     return this.adminRepository.getOverviewStats();
+  }
+
+  listRecentActivities(limit?: number) {
+    return this.adminRepository.listRecentActivities(limit);
+  }
+
+  getPlatformAnalytics() {
+    return this.adminRepository.getPlatformAnalytics();
+  }
+
+  getStudentDetail(userId: string) {
+    return this.adminRepository.getStudentDetail(userId);
   }
 
   listCourses() {
@@ -92,6 +131,14 @@ export class AdminService {
     return this.adminRepository.createTheory(dto);
   }
 
+  saveTheory(dto: CreateTheoryDto) {
+    return this.adminRepository.saveTheory(dto);
+  }
+
+  deleteTheory(id: string) {
+    return this.adminRepository.deleteTheory(id);
+  }
+
   listGameSequences() {
     return this.adminRepository.listGameSequences();
   }
@@ -128,8 +175,28 @@ export class AdminService {
     return this.adminRepository.deleteLearningPath(id);
   }
 
+  listLearningPathOrganizers() {
+    return this.adminRepository.listLearningPathOrganizers();
+  }
+
+  saveLearningPathOrganizer(dto: SaveLearningPathOrganizerDto) {
+    return this.adminRepository.saveLearningPathOrganizer(dto);
+  }
+
+  deleteLearningPathOrganizer(id: string) {
+    return this.adminRepository.deleteLearningPathOrganizer(id);
+  }
+
   listUsers(group?: 'students' | 'staff') {
     return this.adminRepository.listUsers(group);
+  }
+
+  listUserManagement() {
+    return this.adminRepository.listUserManagement();
+  }
+
+  approveUser(userId: string) {
+    return this.adminRepository.approveUser(userId);
   }
 
   createUser(dto: CreateAdminUserDto) {
@@ -142,6 +209,26 @@ export class AdminService {
 
   deleteUser(id: string) {
     return this.adminRepository.deleteUser(id);
+  }
+
+  getSystemSettings() {
+    return this.adminRepository.getSystemSettings();
+  }
+
+  saveSystemSettings(dto: {
+    platformName?: string;
+    supportEmail?: string;
+    maintenanceMode?: boolean;
+    allowRegistration?: boolean;
+    requireEmailVerification?: boolean;
+    defaultLocale?: string;
+    maxOtpAttempts?: number;
+  }) {
+    return this.adminRepository.saveSystemSettings(dto);
+  }
+
+  removeSystemUser(userId: string, confirmEmail: string, actorUserId?: string) {
+    return this.adminRepository.removeSystemUser(userId, confirmEmail, actorUserId);
   }
 
   listStudentEnrollments() {
@@ -190,5 +277,163 @@ export class AdminService {
 
   deleteCountry(id: string) {
     return this.adminRepository.deleteCountry(id);
+  }
+
+  listAlphabetPractices(countryCode?: string) {
+    return this.adminRepository.listAlphabetPractices(countryCode);
+  }
+
+  saveAlphabetPractice(dto: SaveAlphabetPracticeDto) {
+    return this.adminRepository.saveAlphabetPractice(dto);
+  }
+
+  reorderAlphabetPractices(dto: ReorderAlphabetPracticesDto) {
+    return this.adminRepository.reorderAlphabetPractices(dto);
+  }
+
+  deleteAlphabetPractice(id: string) {
+    return this.adminRepository.deleteAlphabetPractice(id);
+  }
+
+  saveAlphabetLessonArrangements(dto: SaveAlphabetLessonArrangementDto) {
+    return this.adminRepository.saveAlphabetLessonArrangements(dto);
+  }
+
+  listReadingPractices(countryCode?: string) {
+    return this.adminRepository.listReadingPractices(countryCode);
+  }
+
+  saveReadingPractice(dto: SaveReadingPracticeDto) {
+    return this.adminRepository.saveReadingPractice(dto);
+  }
+
+  deleteReadingPractice(id: string) {
+    return this.adminRepository.deleteReadingPractice(id);
+  }
+
+  listVocabularyBanks() {
+    return this.adminRepository.listVocabularyBanks();
+  }
+
+  saveVocabularyBank(dto: SaveVocabularyBankDto) {
+    return this.adminRepository.saveVocabularyBank(dto);
+  }
+
+  deleteVocabularyBank(id: string) {
+    return this.adminRepository.deleteVocabularyBank(id);
+  }
+
+  listKanjiBanks() {
+    return this.adminRepository.listKanjiBanks();
+  }
+
+  saveKanjiBank(dto: SaveKanjiBankDto) {
+    return this.adminRepository.saveKanjiBank(dto);
+  }
+
+  deleteKanjiBank(id: string) {
+    return this.adminRepository.deleteKanjiBank(id);
+  }
+
+  getEconomyConfig() {
+    return this.adminRepository.getEconomyConfig();
+  }
+
+  saveEconomyConfig(dto: SaveEconomyConfigDto) {
+    return this.adminRepository.saveEconomyConfig(dto);
+  }
+
+  getWrongAnswerConfig() {
+    return this.adminRepository.getWrongAnswerConfig();
+  }
+
+  saveWrongAnswerConfig(dto: SaveWrongAnswerConfigDto) {
+    return this.adminRepository.saveWrongAnswerConfig(dto);
+  }
+
+  getAdminLeaderboardsOverview() {
+    return this.adminRepository.getAdminLeaderboardsOverview();
+  }
+
+  saveLeaderboardConfig(dto: SaveLeaderboardConfigDto) {
+    return this.adminRepository.saveLeaderboardConfig(dto);
+  }
+
+  updateUserLeagueTier(dto: UpdateUserLeagueTierDto) {
+    return this.adminRepository.updateUserLeagueTier(dto);
+  }
+
+  settleWeeklyLeaguesNow() {
+    return this.adminRepository.settleWeeklyLeaguesNow();
+  }
+
+  getNotificationsAdminOverview() {
+    return this.adminRepository.getNotificationsAdminOverview();
+  }
+
+  saveNotificationSystemConfig(dto: SaveNotificationSystemConfigDto) {
+    return this.adminRepository.saveNotificationSystemConfig(dto);
+  }
+
+  saveNotificationCampaign(dto: SaveNotificationCampaignDto) {
+    return this.adminRepository.saveNotificationCampaign(dto);
+  }
+
+  updateNotificationCampaignStatus(id: string, dto: UpdateNotificationCampaignStatusDto) {
+    return this.adminRepository.updateNotificationCampaignStatus(id, dto);
+  }
+
+  deleteNotificationCampaign(id: string) {
+    return this.adminRepository.deleteNotificationCampaign(id);
+  }
+
+  getAdminSubscriptionsOverview() {
+    return this.adminRepository.getAdminSubscriptionsOverview();
+  }
+
+  saveGlobalSubscriptionConfig(dto: SaveGlobalSubscriptionConfigDto) {
+    return this.adminRepository.saveGlobalSubscriptionConfig(dto);
+  }
+
+  applySubscriptionBenefits(dto: ApplySubscriptionBenefitsDto) {
+    return this.adminRepository.applySubscriptionBenefits(dto.planId);
+  }
+
+  adminManualUpdateUserSubscription(dto: AdminManualUserSubscriptionDto) {
+    return this.adminRepository.adminManualUpdateUserSubscription(dto);
+  }
+
+  resolveSubscriptionRequest(id: string, dto: ResolveSubscriptionRequestDto) {
+    return this.adminRepository.resolveSubscriptionRequest(id, dto);
+  }
+
+  listEmailCampaigns() {
+    return this.adminRepository.listEmailCampaigns();
+  }
+
+  saveEmailCampaign(dto: {
+    id?: string;
+    name: string;
+    subject: string;
+    body: string;
+    audience: 'all' | 'students' | 'free' | 'teachers';
+  }) {
+    return this.adminRepository.saveEmailCampaign(dto);
+  }
+
+  deleteEmailCampaign(id: string) {
+    return this.adminRepository.deleteEmailCampaign(id);
+  }
+
+  sendEmailCampaign(id: string, testTo?: string) {
+    return this.adminRepository.sendEmailCampaign(id, testTo);
+  }
+
+  getSocialConfig() {
+    return this.adminRepository.getSocialConfig();
+  }
+
+  saveSocialConfig(profiles: unknown, posts: unknown) {
+    return this.adminRepository.saveSocialConfig(profiles, posts);
   }
 }

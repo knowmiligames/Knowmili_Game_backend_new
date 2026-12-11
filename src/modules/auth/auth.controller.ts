@@ -1,9 +1,20 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@/common/decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { GoogleAuthDto, SaveGoogleClientConfigDto } from './dto/google-auth.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
 
@@ -27,6 +38,31 @@ export class AuthController {
   @ApiOkResponse({ type: AuthResponseDto })
   async login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
     return this.authService.login(dto);
+  }
+
+  @Public()
+  @Get('google/config')
+  @ApiOperation({ summary: 'Get active Google OAuth 2.0 Web Client ID for frontend sign-in/sign-up' })
+  async getGoogleConfig() {
+    return this.authService.getGoogleOAuthConfig();
+  }
+
+  @Public()
+  @Put('google/config')
+  @ApiOperation({ summary: 'Configure Google OAuth 2.0 Web Client ID in MongoDB' })
+  async saveGoogleConfig(@Body() dto: SaveGoogleClientConfigDto) {
+    return this.authService.saveGoogleOAuthConfig(dto.clientId);
+  }
+
+  @Public()
+  @Post('google')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Sign in or sign up with a verified Google OAuth 2.0 token and return JWT session',
+  })
+  @ApiOkResponse({ type: AuthResponseDto })
+  async googleAuth(@Body() dto: GoogleAuthDto): Promise<AuthResponseDto> {
+    return this.authService.googleAuthenticate(dto);
   }
 
   @Public()

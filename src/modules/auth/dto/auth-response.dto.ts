@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AuthUserDto {
   @ApiProperty()
@@ -26,4 +26,7 @@ export class AuthResponseDto {
 
   @ApiProperty({ type: AuthUserDto })
   user!: AuthUserDto;
+
+  @ApiPropertyOptional()
+  isNewUser?: boolean;
 }

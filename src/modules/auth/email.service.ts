@@ -4,6 +4,22 @@ import { Injectable, Logger } from '@nestjs/common';
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
 
+  async sendMarketingEmail(toEmail: string, subject: string, html: string): Promise<boolean> {
+    const { transporter, fromEmail } = this.getTransporter();
+    if (!transporter) {
+      this.logger.warn(`[DEV EMAIL] Marketing message was not delivered to ${toEmail}: ${subject}`);
+      return false;
+    }
+    const info = await transporter.sendMail({
+      from: `"Knowmili" <${fromEmail}>`,
+      to: toEmail,
+      subject,
+      html,
+    });
+    this.logger.log(`Marketing email sent to ${toEmail}: ${info.messageId}`);
+    return true;
+  }
+
   async sendVerificationCode(toEmail: string, displayName: string, code: string): Promise<void> {
     const emailEndpoint =
       (process.env.VERCEL_EMAIL_ENDPOINT || '').trim() ||
