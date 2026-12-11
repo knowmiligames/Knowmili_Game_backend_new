@@ -5,7 +5,7 @@ Backend API for the **Knowmili Interactive Language Learning and Skill Test Prep
 ## Architecture
 
 - **Domain-Based Modular Monolith** built with NestJS & strict TypeScript.
-- **Database-Driven Curriculum**: Courses, SSW industries, subjects, chapters, lessons, lesson steps, theory blocks, questions, options, and translations are stored in PostgreSQL via Prisma ORM.
+- **MongoDB Persistence**: Authentication, catalog, and admin content are stored through MongoDB-backed repositories.
 - **Registry-Driven Learning Engine**: Extensible `AnswerEvaluatorRegistry` and `StepHandlerRegistry` eliminate per-course game engines.
 - **Zero Answer Leakage**: Answer keys (`answerKeyJson`, `isCorrect`) are evaluated server-side only and stripped from student DTOs before submission.
 - **Async & Media**: Redis + BullMQ for background jobs; S3-compatible presigned URLs for media assets.
@@ -17,7 +17,6 @@ Backend API for the **Knowmili Interactive Language Learning and Skill Test Prep
 cp .env.example .env
 docker compose up -d
 npm install
-npx prisma generate
 npm run start:dev
 ```
 

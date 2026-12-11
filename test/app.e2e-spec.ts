@@ -4,7 +4,6 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '@/app.module';
 import { MongoService } from '@/infrastructure/mongo/mongo.service';
-import { PrismaService } from '@/infrastructure/prisma/prisma.service';
 import { RedisService } from '@/infrastructure/redis/redis.service';
 
 describe('Health (e2e)', () => {
@@ -17,8 +16,6 @@ describe('Health (e2e)', () => {
       imports: [AppModule],
     })
       .overrideProvider(MongoService)
-      .useValue({ isHealthy: jest.fn().mockResolvedValue(true) })
-      .overrideProvider(PrismaService)
       .useValue({ isHealthy: jest.fn().mockResolvedValue(true) })
       .overrideProvider(RedisService)
       .useValue({ isHealthy: jest.fn().mockResolvedValue(true) })
@@ -44,6 +41,7 @@ describe('Health (e2e)', () => {
         const body = res.body as { status: string; service: string };
         expect(body.status).toBe('ok');
         expect(body.service).toBe('knowmili-learning-backend');
+        expect(res.body).not.toHaveProperty('database');
       });
   });
 });

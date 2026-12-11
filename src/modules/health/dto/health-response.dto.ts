@@ -19,8 +19,5 @@ export class HealthResponseDto {
   mongodb!: DependencyStatusDto;
 
   @ApiProperty({ type: DependencyStatusDto })
-  database!: DependencyStatusDto;
-
-  @ApiProperty({ type: DependencyStatusDto })
   redis!: DependencyStatusDto;
 }

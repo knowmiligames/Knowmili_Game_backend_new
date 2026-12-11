@@ -87,16 +87,236 @@
         ]
       }
     },
+    "/api/v1/auth/google/config": {
+      "get": {
+        "operationId": "AuthController_getGoogleConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get active Google OAuth 2.0 Web Client ID for frontend sign-in/sign-up",
+        "tags": [
+          "Auth"
+        ]
+      },
+      "put": {
+        "operationId": "AuthController_saveGoogleConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGoogleClientConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Configure Google OAuth 2.0 Web Client ID in MongoDB",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "operationId": "AuthController_googleAuth",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleAuthDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sign in or sign up with a verified Google OAuth 2.0 token and return JWT session",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/verify-email": {
+      "post": {
+        "operationId": "AuthController_verifyEmail",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Verify user email with 6-digit OTP code",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/resend-verification": {
+      "post": {
+        "operationId": "AuthController_resendVerification",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Resend 6-digit email verification code",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/forgot-password": {
+      "post": {
+        "operationId": "AuthController_forgotPassword",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Send 6-digit password reset code to user email",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "operationId": "AuthController_resetPassword",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Reset user password using 6-digit email code",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/profile/{userId}": {
+      "get": {
+        "operationId": "AuthController_getProfile",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get user profile and learning preferences",
+        "tags": [
+          "Auth"
+        ]
+      },
+      "patch": {
+        "operationId": "AuthController_updateProfile",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update user profile and learning preferences",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/change-password/{userId}": {
+      "post": {
+        "operationId": "AuthController_changePassword",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Change account password after verifying current password",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/catalog/courses": {
       "get": {
         "operationId": "CatalogController_listCourses",
         "parameters": [
           {
-            "name": "locale",
+            "name": "countryCode",
             "required": false,
             "in": "query",
             "schema": {
-              "example": "en",
+              "example": "JP",
               "type": "string"
             }
           }
@@ -116,9 +336,3391 @@
             }
           }
         },
-        "summary": "List published database-driven courses (JLPT, JFT-Basic, SSW)",
+        "summary": "List published database-driven courses filtered optionally by country",
         "tags": [
           "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-categories": {
+      "get": {
+        "operationId": "CatalogController_listCourseCategories",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "JP",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published course category cards filtered optionally by country",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/category-page": {
+      "get": {
+        "operationId": "CatalogController_getCategoryPage",
+        "parameters": [
+          {
+            "name": "route",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "/jlpt-n3",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get published category page heading, welcome message, and sub-categories by route",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/exam-levels": {
+      "get": {
+        "operationId": "CatalogController_listExamLevels",
+        "parameters": [
+          {
+            "name": "subCategoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published level-wise exams for a sub-category card",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/user-courses": {
+      "get": {
+        "operationId": "CatalogController_listUserCourses",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List courses started by a specific user",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveUserCourse",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertUserCourseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Record or update a started course for a user",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-access": {
+      "get": {
+        "operationId": "CatalogController_getCourseAccess",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Free-plan course limit and daily gems gift status",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/daily-gem-gift": {
+      "post": {
+        "operationId": "CatalogController_claimDailyGemGift",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDailyGemGiftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Claim the Free plan daily 20 gem gift for the open course",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-time": {
+      "get": {
+        "operationId": "CatalogController_listCourseTime",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "dayKey",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Course clocks from the start of a course and each daily visit",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "post": {
+        "operationId": "CatalogController_recordCourseTime",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseTimeEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Start, beat, or stop the clock for a course visit",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/marketing/prices": {
+      "get": {
+        "operationId": "CatalogController_listPriceDesk",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Every subscription, course, and shop price with its discount",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_savePriceDesk",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save list prices and discounts for every billable price",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/marketing/ads": {
+      "get": {
+        "operationId": "CatalogController_listMarketingAds",
+        "parameters": [
+          {
+            "name": "placement",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plan",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "all",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Active ads for a page or the free-plan exam",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveMarketingAds",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMarketingAdsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save the ads manager list",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/marketing/social": {
+      "get": {
+        "operationId": "CatalogController_listPublicSocial",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Published social profiles and posts",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/shop/products": {
+      "get": {
+        "operationId": "CatalogController_listShopProducts",
+        "parameters": [
+          {
+            "name": "all",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Shop products. Pass all=1 to include hidden products for admin.",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveShopProducts",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveShopProductsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save the shop product list",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/shop/purchase": {
+      "post": {
+        "operationId": "CatalogController_purchaseShopProduct",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseShopProductDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Buy one shop product with a card",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-bookmarks": {
+      "get": {
+        "operationId": "CatalogController_listCourseBookmarks",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Courses a user saved to their dashboard bookmarks",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveCourseBookmark",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCourseBookmarkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save a course to the user dashboard bookmarks",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "delete": {
+        "operationId": "CatalogController_removeCourseBookmark",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveCourseBookmarkDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Remove a course from the user dashboard bookmarks",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/sub-categories": {
+      "get": {
+        "operationId": "CatalogController_listSubCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all published sub-categories across published category pages",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/learning-paths": {
+      "get": {
+        "operationId": "CatalogController_listLearningPaths",
+        "parameters": [
+          {
+            "name": "subCategoryIds",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published learning paths (optionally filtered by subCategoryIds)",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/learning-path-organizers": {
+      "get": {
+        "operationId": "CatalogController_listLearningPathOrganizers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published Course Category connected sub-category learning path orders",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/countries": {
+      "get": {
+        "operationId": "CatalogController_listCountries",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published destination countries and their lock state",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/foundation/alphabet-practice": {
+      "get": {
+        "operationId": "CatalogController_listFoundationAlphabet",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "JP",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published Foundation Level Alphabet Practice sets",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/foundation/reading-practice": {
+      "get": {
+        "operationId": "CatalogController_listFoundationReading",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "JP",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published Foundation Level Reading Practice passages",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/foundation/alphabet-progress": {
+      "get": {
+        "operationId": "CatalogController_getAlphabetProgress",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "practiceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get completed & locked alphabet characters for a user",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveAlphabetProgress",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertAlphabetProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Record completed & locked alphabet characters for a user",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/foundation/reading-progress": {
+      "get": {
+        "operationId": "CatalogController_getReadingProgress",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get completed voice reading practice sessions for a user",
+        "tags": [
+          "Catalog"
+        ]
+      },
+      "put": {
+        "operationId": "CatalogController_saveReadingProgress",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertReadingProgressDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Record completed voice reading practice session for a user",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/theory": {
+      "get": {
+        "operationId": "CatalogController_listTheoryLessons",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List available theory lessons and question theory guides",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/vocabulary-banks": {
+      "get": {
+        "operationId": "CatalogController_listVocabularyBanks",
+        "parameters": [
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subCategoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published multi-topic Vocabulary Banks",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/kanji-banks": {
+      "get": {
+        "operationId": "CatalogController_listKanjiBanks",
+        "parameters": [
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "subCategoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List published thematic multi-chapter Kanji Banks",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/wallet": {
+      "get": {
+        "operationId": "CatalogController_getEconomyWallet",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get user live Hearts (with timestamp auto-refill), Gems balance, and Economy rules",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/subscriptions/plans": {
+      "get": {
+        "operationId": "CatalogController_getSubscriptionPlans",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public pricing plans shared by the admin subscription studio and the student app",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/subscriptions/switch": {
+      "post": {
+        "operationId": "CatalogController_switchSubscription",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchUserSubscriptionPlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Student switches plan instantly, or files a pending request when admin requires manual approval",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/payments/checkout": {
+      "post": {
+        "operationId": "CatalogController_checkoutCard",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutCardPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Pay by card for a plan and selected course, then activate the plan and start that course",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-duration-offers": {
+      "get": {
+        "operationId": "CatalogController_listCourseDurationOffers",
+        "parameters": [
+          {
+            "name": "subCategoryId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Duration prices for buying one course",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/course-subscriptions": {
+      "get": {
+        "operationId": "CatalogController_listCourseSubscriptions",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Course subscriptions that unlock every level of a course on its own",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/spend-question": {
+      "post": {
+        "operationId": "CatalogController_spendQuestion",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumeQuestionDiamondsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Spend welcome free questions first, then Diamonds, using the student current plan cost",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/deduct-heart": {
+      "post": {
+        "operationId": "CatalogController_deductHeart",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductHeartDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Deduct 1 Heart on wrong answer and optionally record the missed question for review",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/buy-hearts": {
+      "post": {
+        "operationId": "CatalogController_buyHearts",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuyHeartsWithGemsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Spend Gems to refill +1 Heart, Full Hearts, or 24-hour Unlimited Hearts shield",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/reward-gems": {
+      "post": {
+        "operationId": "CatalogController_rewardGems",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewardGemsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Award Gems for completing a lesson, perfect run, or claiming a chest",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/practice-questions": {
+      "get": {
+        "operationId": "CatalogController_getHeartPracticeQuestions",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get mistake-review or foundational practice questions to earn +1 Heart",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/complete-practice": {
+      "post": {
+        "operationId": "CatalogController_completeHeartPractice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteHeartPracticeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Complete a Practice-for-Hearts session, granting +1 Heart and advancing Spaced Repetition",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/mistakes-inbox": {
+      "get": {
+        "operationId": "CatalogController_getMistakesInbox",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get user Personal Mistakes Inbox, Weak Words shelf, and Spaced Repetition schedule",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/review-mistake": {
+      "post": {
+        "operationId": "CatalogController_reviewMistake",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewMistakeSrsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Record a Spaced Repetition review outcome (advance box or reset on miss)",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/mistakes-inbox/{id}": {
+      "delete": {
+        "operationId": "CatalogController_dismissMistake",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Dismiss or remove an item from the Personal Mistakes Inbox",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/daily-goal": {
+      "put": {
+        "operationId": "CatalogController_updateDailyGoal",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDailyGoalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update user Daily XP Goal tier (10 Casual / 20 Regular / 50 Serious / 100 Intense)",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/economy/record-activity": {
+      "post": {
+        "operationId": "CatalogController_recordDailyActivity",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordDailyActivityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Record earned XP toward today Daily Goal and ignite today Daily Flame Streak",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/leaderboards": {
+      "get": {
+        "operationId": "CatalogController_getWeeklyLeaderboard",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tier",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get live 5-League Weekly Leaderboard standings (Bronze, Silver, Gold, Sapphire, Diamond) with Top 10 Promotion Zone",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/leaderboards/opt-in": {
+      "put": {
+        "operationId": "CatalogController_updateLeaderboardOptIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLeaderboardOptInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Toggle student public Weekly Leaderboard participation",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/notifications": {
+      "get": {
+        "operationId": "CatalogController_getUserNotifications",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get live admin-controlled student notifications feed (Navbar Bell Dropdown, Dashboard Card, and Top Sticky Banners)",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/catalog/notifications/state": {
+      "post": {
+        "operationId": "CatalogController_updateUserNotificationState",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserNotificationStateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Record student notification read, click, dismiss, clear-all, or restore actions",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "operationId": "AdminController_getOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get real database-backed admin dashboard statistics",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/activities": {
+      "get": {
+        "operationId": "AdminController_listActivities",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List real admin audit activity",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/students/{userId}": {
+      "get": {
+        "operationId": "AdminController_getStudentDetail",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Full study record for one user",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/analytics": {
+      "get": {
+        "operationId": "AdminController_getAnalytics",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Learning, student, content, and course analytics from live data",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/courses": {
+      "get": {
+        "operationId": "AdminController_listCourses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all admin courses",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createCourse",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCourseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a new database-driven course",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateCourse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCourseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update an existing course or its publication status",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminController_deleteCourse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a course from the database",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}/duplicate": {
+      "post": {
+        "operationId": "AdminController_duplicateCourse",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Duplicate a course as a DRAFT",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/course-categories": {
+      "get": {
+        "operationId": "AdminController_listCourseCategories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all course category cards",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createCourseCategory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCourseCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a custom course category card",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/course-categories/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateCourseCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCourseCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update a course category card",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminController_deleteCourseCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a course category card",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/category-pages": {
+      "get": {
+        "operationId": "AdminController_listCategoryPages",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all configured category target pages & sub-categories",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveCategoryPage",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCategoryPageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save welcome message, heading, and sub-category cards for a route",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/category-pages/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteCategoryPage",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a configured category page",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/questions": {
+      "get": {
+        "operationId": "AdminController_listQuestions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all questions in the central question bank",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createQuestion",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuestionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a new question in the central question bank",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/theory": {
+      "get": {
+        "operationId": "AdminController_listTheory",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all theory library records",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createTheory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTheoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a new theory record",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveTheory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTheoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a rich Course Category / Sub-Category theory document",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/theory/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteTheory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a theory document",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/game-sequences": {
+      "get": {
+        "operationId": "AdminController_listGameSequences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all configured game lesson sequences",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_saveGameSequence",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGameSequenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Save a lesson sequence and wrong-answer behavior configuration",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/course-durations": {
+      "get": {
+        "operationId": "AdminController_listCourseDurations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Course duration plans, question-time estimates, and course prices",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveCourseDuration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveCourseDurationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save duration options and prices for one course",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/exam-levels": {
+      "get": {
+        "operationId": "AdminController_listExamLevels",
+        "parameters": [
+          {
+            "name": "subCategoryId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all level-wise exams for sub-category cards",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveExamLevel",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveExamLevelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a level-wise exam and its questions",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/exam-levels/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteExamLevel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete an exam level",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/exam-levels/question-theory": {
+      "put": {
+        "operationId": "AdminController_saveQuestionTheory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveQuestionTheoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save rich theory document (paragraphs, tables) for an exam question",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/learning-paths": {
+      "get": {
+        "operationId": "AdminController_listLearningPaths",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all learning paths and path templates",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveLearningPath",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLearningPathDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a learning path or template",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/learning-paths/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteLearningPath",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a learning path or template",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/learning-path-organizers": {
+      "get": {
+        "operationId": "AdminController_listLearningPathOrganizers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List Course Category learning path connecting orders across sub-categories",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveLearningPathOrganizer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLearningPathOrganizerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save Course Category sub-category learning path connecting order",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/learning-path-organizers/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteLearningPathOrganizer",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a Course Category learning path organizer configuration",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/user-management": {
+      "get": {
+        "operationId": "AdminController_listUserManagement",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Every account, with OTP status, approval, and progress",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/user-management/{userId}/approve": {
+      "post": {
+        "operationId": "AdminController_approveUser",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Approve a pending user and clear the email OTP",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "operationId": "AdminController_listUsers",
+        "parameters": [
+          {
+            "name": "group",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List registered students or staff/teacher accounts",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createUser",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdminUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a staff, teacher, or student account",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateUser",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAdminUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update user role, track, locale, or active status",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminController_deleteUser",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a user account",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/enrollments": {
+      "get": {
+        "operationId": "AdminController_listStudentEnrollments",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all student course enrollments and XP progress",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/enrollments/{id}/reset": {
+      "post": {
+        "operationId": "AdminController_resetStudentEnrollment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Reset a student course enrollment progress to Level 1",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/staff-invitations": {
+      "get": {
+        "operationId": "AdminController_listStaffInvitations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List staff & teacher invitations",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createStaffInvitation",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStaffInvitationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a time-limited staff/teacher invitation",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/staff-invitations/{id}/revoke": {
+      "patch": {
+        "operationId": "AdminController_revokeStaffInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Revoke a pending staff invitation",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/staff-invitations/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteStaffInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a staff invitation record",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/role-policies": {
+      "get": {
+        "operationId": "AdminController_listRolePolicies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List RBAC roles and permission policies",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveRolePolicy",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveRolePolicyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update or create a role permission policy",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/countries": {
+      "get": {
+        "operationId": "AdminController_listCountries",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all managed countries",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createCountry",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCountryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create a new country",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/countries/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateCountry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCountryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update country details, lock state, or status",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminController_deleteCountry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a country",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/alphabet-practice": {
+      "get": {
+        "operationId": "AdminController_listAlphabetPractices",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List Foundation Level Alphabet Practice sets",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveAlphabetPractice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAlphabetPracticeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a Foundation Level Alphabet Practice set",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/alphabet-practice/reorder": {
+      "put": {
+        "operationId": "AdminController_reorderAlphabetPractices",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderAlphabetPracticesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update the card arrangement order of Foundation Alphabet Practice sets",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/alphabet-practice/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteAlphabetPractice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a Foundation Level Alphabet Practice set",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/alphabet-lesson-arranger": {
+      "put": {
+        "operationId": "AdminController_saveAlphabetLessonArrangements",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAlphabetLessonArrangementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save per-character 5-stage interactive lesson arrangements for an Alphabet Practice",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/reading-practice": {
+      "get": {
+        "operationId": "AdminController_listReadingPractices",
+        "parameters": [
+          {
+            "name": "countryCode",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List Foundation Level Reading Practice passages",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveReadingPractice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReadingPracticeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a Foundation Level Reading Practice passage",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/foundation/reading-practice/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteReadingPractice",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a Foundation Level Reading Practice passage",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vocabulary-banks": {
+      "get": {
+        "operationId": "AdminController_listVocabularyBanks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all Course Category & Sub-Category Vocabulary Banks",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveVocabularyBank",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveVocabularyBankDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a multi-topic, dynamic-grid Vocabulary Bank for a Course / Sub-Category",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/vocabulary-banks/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteVocabularyBank",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a Vocabulary Bank",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/kanji-banks": {
+      "get": {
+        "operationId": "AdminController_listKanjiBanks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List all Course Category & Sub-Category Kanji Banks",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveKanjiBank",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveKanjiBankDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a thematic multi-chapter Kanji Bank for a Course / Sub-Category",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/kanji-banks/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteKanjiBank",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a Kanji Bank",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing/campaigns": {
+      "get": {
+        "operationId": "AdminController_listEmailCampaigns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "List email marketing campaigns",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_saveEmailCampaign",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEmailCampaignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update an email campaign draft",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing/campaigns/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteEmailCampaign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete an email campaign",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing/campaigns/{id}/send": {
+      "post": {
+        "operationId": "AdminController_sendEmailCampaign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailCampaignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Send a campaign to its audience, or to one test address",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/marketing/social": {
+      "get": {
+        "operationId": "AdminController_getSocialConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read social profiles and posts for the marketing desk",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveSocialConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSocialConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save social profiles and posts",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/system-settings": {
+      "get": {
+        "operationId": "AdminController_getSystemSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Read platform system settings",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveSystemSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveSystemSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save platform system settings",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/system-settings/remove-user": {
+      "post": {
+        "operationId": "AdminController_removeSystemUser",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveSystemUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Permanently remove a user after the email is confirmed",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/economy-config": {
+      "get": {
+        "operationId": "AdminController_getEconomyConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get global Hearts, Auto-Refill, and Gems Economy configuration",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveEconomyConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveEconomyConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update global Hearts, Auto-Refill, and Gems Economy configuration",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/wrong-answer-config": {
+      "get": {
+        "operationId": "AdminController_getWrongAnswerConfig",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get Mistake Replay & Spaced Repetition rules",
+        "tags": [
+          "Admin"
+        ]
+      },
+      "put": {
+        "operationId": "AdminController_saveWrongAnswerConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWrongAnswerConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Save Mistake Replay & Spaced Repetition rules",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/leaderboards": {
+      "get": {
+        "operationId": "AdminController_getAdminLeaderboardsOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get Weekly Leagues config and live 5-league student standings",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/leaderboards/config": {
+      "put": {
+        "operationId": "AdminController_saveLeaderboardConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveLeaderboardConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update Weekly Leagues promotion/demotion rules and Gem prizes",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/leaderboards/user-tier": {
+      "put": {
+        "operationId": "AdminController_updateUserLeagueTier",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserLeagueTierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Manually assign or promote a student into a specific League Tier",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/leaderboards/settle-week": {
+      "post": {
+        "operationId": "AdminController_settleWeeklyLeaguesNow",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Settle current week standings: promote Top 10, demote bottom zone, and award Gem prizes",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/overview": {
+      "get": {
+        "operationId": "AdminController_getNotificationsAdminOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get global notification channels, automated trigger rules, custom broadcast campaigns, audience targets, and delivery analytics",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/config": {
+      "put": {
+        "operationId": "AdminController_saveNotificationSystemConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNotificationSystemConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Update master notification channels and automated notification rule templates/toggles",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/campaigns": {
+      "put": {
+        "operationId": "AdminController_saveNotificationCampaign",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveNotificationCampaignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Create or update a targeted notification campaign, broadcast, or top dashboard banner",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/campaigns/{id}/status": {
+      "patch": {
+        "operationId": "AdminController_updateNotificationCampaignStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationCampaignStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Pause, resume, archive, or re-trigger a notification campaign to all eligible students",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/notifications/campaigns/{id}": {
+      "delete": {
+        "operationId": "AdminController_deleteNotificationCampaign",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Delete a notification campaign and its delivery state records",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/subscriptions/overview": {
+      "get": {
+        "operationId": "AdminController_getAdminSubscriptionsOverview",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get 4 subscription pricing plans, Diamond question rules, student subscription roster, and ledger",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/subscriptions/config": {
+      "put": {
+        "operationId": "AdminController_saveGlobalSubscriptionConfig",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveGlobalSubscriptionConfigDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Manually configure all 4 pricing plans (Free, Pro, Max, Supreme), starter Diamonds, daily Diamonds, question cost, and welcome free questions",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/subscriptions/apply-benefits": {
+      "post": {
+        "operationId": "AdminController_applySubscriptionBenefits",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplySubscriptionBenefitsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Give the arranged plan benefits to every user currently on that plan",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/subscriptions/user-wallet": {
+      "put": {
+        "operationId": "AdminController_adminManualUpdateUserSubscription",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminManualUserSubscriptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Manually assign a student subscription plan, adjust Diamonds balance, or grant welcome/bonus free questions",
+        "tags": [
+          "Admin"
+        ]
+      }
+    },
+    "/api/v1/admin/subscriptions/ledger/{id}/resolve": {
+      "post": {
+        "operationId": "AdminController_resolveSubscriptionRequest",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveSubscriptionRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Approve or reject a pending student subscription upgrade request",
+        "tags": [
+          "Admin"
         ]
       }
     }
@@ -176,9 +3778,6 @@
           "mongodb": {
             "$ref": "#/components/schemas/DependencyStatusDto"
           },
-          "database": {
-            "$ref": "#/components/schemas/DependencyStatusDto"
-          },
           "redis": {
             "$ref": "#/components/schemas/DependencyStatusDto"
           }
@@ -188,7 +3787,6 @@
           "service",
           "timestamp",
           "mongodb",
-          "database",
           "redis"
         ]
       },
@@ -197,11 +3795,11 @@
         "properties": {
           "displayName": {
             "type": "string",
-            "example": "Sahan Abeysinghe"
+            "example": "John Doe"
           },
           "email": {
             "type": "string",
-            "example": "sahan@example.com"
+            "example": "john.doe@example.com"
           },
           "password": {
             "type": "string",
@@ -210,12 +3808,6 @@
           },
           "targetTrack": {
             "type": "string",
-            "enum": [
-              "JLPT_N5",
-              "JLPT_N4",
-              "JFT_BASIC",
-              "SSW_SKILL_TEST"
-            ],
             "default": "JLPT_N5"
           },
           "locale": {
@@ -229,6 +3821,14 @@
               "ne"
             ],
             "default": "en"
+          },
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "STUDENT",
+              "TEACHER"
+            ],
+            "default": "STUDENT"
           }
         },
         "required": [
@@ -281,6 +3881,9 @@
           },
           "user": {
             "$ref": "#/components/schemas/AuthUserDto"
+          },
+          "isNewUser": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -293,7 +3896,7 @@
         "properties": {
           "email": {
             "type": "string",
-            "example": "sahan@example.com"
+            "example": "john.doe@example.com"
           },
           "password": {
             "type": "string",
@@ -306,10 +3909,878 @@
           "password"
         ]
       },
+      "SaveGoogleClientConfigDto": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string",
+            "example": "1234567890-abcdefg.apps.googleusercontent.com"
+          }
+        },
+        "required": [
+          "clientId"
+        ]
+      },
+      "GoogleAuthDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Google OAuth 2.0 access token from GIS Token Client"
+          },
+          "idToken": {
+            "type": "string",
+            "description": "Google OpenID Connect ID token credential"
+          },
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "STUDENT",
+              "TEACHER"
+            ],
+            "default": "STUDENT"
+          }
+        }
+      },
+      "UpdateProfileDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "example": "John Doe"
+          },
+          "targetTrack": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          },
+          "dailyGoalXp": {
+            "type": "number",
+            "example": 30
+          },
+          "soundEnabled": {
+            "type": "boolean",
+            "example": true
+          },
+          "dailyReminder": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "ChangePasswordDto": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
+      },
       "CourseSummaryDto": {
         "type": "object",
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "JP"
+          },
+          "code": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "englishName": {
+            "type": "string"
+          },
+          "japaneseName": {
+            "type": "string"
+          },
+          "shortDescription": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "countryCode",
+          "code",
+          "slug",
+          "englishName",
+          "category",
+          "level",
+          "displayOrder",
+          "status"
+        ]
+      },
+      "ClaimDailyGemGiftDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          }
+        },
+        "required": [
+          "userId",
+          "subCategoryId"
+        ]
+      },
+      "CourseTimeEventDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1"
+          },
+          "action": {
+            "type": "string",
+            "example": "enter"
+          },
+          "dayKey": {
+            "type": "string",
+            "example": "2026-12-11"
+          },
+          "finished": {
+            "type": "boolean",
+            "example": false
+          }
+        },
+        "required": [
+          "userId",
+          "subCategoryId",
+          "action"
+        ]
+      },
+      "MarketingAdItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "mediaUrl": {
+            "type": "string"
+          },
+          "clickUrl": {
+            "type": "string"
+          },
+          "placement": {
+            "type": "string",
+            "enum": [
+              "exam",
+              "home",
+              "courses",
+              "dashboard",
+              "learning-guide"
+            ]
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "free",
+              "all"
+            ]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "durationSeconds": {
+            "type": "number"
+          },
+          "everyNQuestions": {
+            "type": "number"
+          },
+          "sortOrder": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mediaType",
+          "mediaUrl",
+          "placement",
+          "audience",
+          "active",
+          "durationSeconds",
+          "everyNQuestions",
+          "sortOrder"
+        ]
+      },
+      "SaveMarketingAdsDto": {
+        "type": "object",
+        "properties": {
+          "ads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketingAdItemDto"
+            }
+          }
+        },
+        "required": [
+          "ads"
+        ]
+      },
+      "ShopProductItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "shop-diamonds-50"
+          },
+          "name": {
+            "type": "string",
+            "example": "50 Diamonds"
+          },
+          "description": {
+            "type": "string"
+          },
+          "productType": {
+            "type": "string",
+            "example": "DIAMONDS"
+          },
+          "amount": {
+            "type": "number",
+            "example": 50
+          },
+          "priceUsd": {
+            "type": "number",
+            "example": 1.99
+          },
+          "active": {
+            "type": "boolean",
+            "example": true
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "productType",
+          "amount",
+          "priceUsd"
+        ]
+      },
+      "SaveShopProductsDto": {
+        "type": "object",
+        "properties": {
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopProductItemDto"
+            }
+          }
+        },
+        "required": [
+          "products"
+        ]
+      },
+      "PurchaseShopProductDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "productId": {
+            "type": "string"
+          },
+          "lessonId": {
+            "type": "string"
+          },
+          "cardholderName": {
+            "type": "string"
+          },
+          "cardNumber": {
+            "type": "string"
+          },
+          "expiry": {
+            "type": "string"
+          },
+          "cvc": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "productId",
+          "cardholderName",
+          "cardNumber",
+          "expiry",
+          "cvc"
+        ]
+      },
+      "SaveCourseBookmarkDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "courseId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "kind": {
+            "type": "string",
+            "example": "subcategory"
+          },
+          "title": {
+            "type": "string",
+            "example": "Japanese Language N5"
+          },
+          "description": {
+            "type": "string",
+            "example": "JLPT N5 practice"
+          },
+          "path": {
+            "type": "string",
+            "example": "/6b1122f7727cebbf81b6d80a/exam/sub-1796355936699"
+          }
+        },
+        "required": [
+          "userId",
+          "courseId",
+          "kind",
+          "title",
+          "path"
+        ]
+      },
+      "RemoveCourseBookmarkDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "courseId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "kind": {
+            "type": "string",
+            "example": "subcategory"
+          }
+        },
+        "required": [
+          "userId",
+          "courseId",
+          "kind"
+        ]
+      },
+      "UpsertUserCourseDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "subCategoryTitle": {
+            "type": "string",
+            "example": "Japanese Language N5"
+          },
+          "categoryPageRoute": {
+            "type": "string",
+            "example": "/japanese-language"
+          },
+          "examPath": {
+            "type": "string",
+            "example": "/exam/sub-1796355936699"
+          },
+          "totalLevels": {
+            "type": "number",
+            "example": 2
+          },
+          "completedLevelNumbers": {
+            "example": [
+              1
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastLevelNumber": {
+            "type": "number",
+            "example": 1
+          },
+          "xpEarned": {
+            "type": "number",
+            "example": 15
+          },
+          "levelProgress": {
+            "example": [
+              {
+                "levelNumber": 1,
+                "questionCount": 5,
+                "questionsDone": 5,
+                "repracticeCount": 1
+              }
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "userId",
+          "subCategoryId"
+        ]
+      },
+      "UpsertAlphabetProgressDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "practiceId": {
+            "type": "string",
+            "example": "6b1906b32a2efcda16907386"
+          },
+          "completedCharacterIds": {
+            "example": [
+              "char-1",
+              "char-2"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "xpEarned": {
+            "type": "number",
+            "example": 15
+          }
+        },
+        "required": [
+          "userId",
+          "practiceId"
+        ]
+      },
+      "UpsertReadingProgressDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "readingPracticeId": {
+            "type": "string",
+            "example": "6b1906b32a2efcda16907399"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "nodeId": {
+            "type": "string",
+            "example": "node-1796355999999"
+          },
+          "accuracyScore": {
+            "type": "number",
+            "example": 94
+          },
+          "xpEarned": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "userId",
+          "readingPracticeId"
+        ]
+      },
+      "SwitchUserSubscriptionPlanDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "planId": {
+            "type": "string",
+            "example": "PRO"
+          }
+        },
+        "required": [
+          "userId",
+          "planId"
+        ]
+      },
+      "CheckoutCardPaymentDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "kind": {
+            "type": "string",
+            "example": "knowmili"
+          },
+          "planId": {
+            "type": "string",
+            "example": "PRO"
+          },
+          "billing": {
+            "type": "string",
+            "example": "month"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1"
+          },
+          "durationPlanId": {
+            "type": "string",
+            "example": "standard-12"
+          },
+          "cardholderName": {
+            "type": "string",
+            "example": "Avery Lee"
+          },
+          "cardNumber": {
+            "type": "string",
+            "example": "4242424242424242"
+          },
+          "expiry": {
+            "type": "string",
+            "example": "12/30"
+          },
+          "cvc": {
+            "type": "string",
+            "example": "123"
+          }
+        },
+        "required": [
+          "userId",
+          "billing",
+          "cardholderName",
+          "cardNumber",
+          "expiry",
+          "cvc"
+        ]
+      },
+      "ConsumeQuestionDiamondsDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "questionKey": {
+            "type": "string",
+            "example": "q-101"
+          },
+          "isReplayPhase": {
+            "type": "boolean",
+            "example": false
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1"
+          },
+          "levelNumber": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "userId"
+        ]
+      },
+      "DeductHeartDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "mistake": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "userId"
+        ]
+      },
+      "BuyHeartsWithGemsDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "item": {
+            "type": "string",
+            "example": "ONE_HEART"
+          }
+        },
+        "required": [
+          "userId",
+          "item"
+        ]
+      },
+      "RewardGemsDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "reason": {
+            "type": "string",
+            "example": "LESSON_COMPLETE"
+          },
+          "claimKey": {
+            "type": "string",
+            "example": "chest-sub-1-node-3"
+          },
+          "xpEarned": {
+            "type": "number",
+            "example": 15
+          }
+        },
+        "required": [
+          "userId",
+          "reason"
+        ]
+      },
+      "CompleteHeartPracticeDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "resolvedMistakeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "userId"
+        ]
+      },
+      "ReviewMistakeSrsDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "mistakeId": {
+            "type": "string",
+            "example": "6b1906b32a2efcda16907386"
+          },
+          "isCorrect": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "userId",
+          "mistakeId",
+          "isCorrect"
+        ]
+      },
+      "UpdateDailyGoalDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "dailyGoalTier": {
+            "type": "string",
+            "example": "REGULAR"
+          },
+          "dailyGoalXp": {
+            "type": "number",
+            "example": 20
+          }
+        },
+        "required": [
+          "userId",
+          "dailyGoalTier",
+          "dailyGoalXp"
+        ]
+      },
+      "RecordDailyActivityDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "xpEarned": {
+            "type": "number",
+            "example": 15
+          }
+        },
+        "required": [
+          "userId",
+          "xpEarned"
+        ]
+      },
+      "UpdateLeaderboardOptInDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "optIn": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "userId",
+          "optIn"
+        ]
+      },
+      "UpdateUserNotificationStateDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "action": {
+            "type": "string",
+            "example": "MARK_READ"
+          },
+          "notificationId": {
+            "type": "string",
+            "example": "camp-123"
+          },
+          "notificationIds": {
+            "example": [
+              "camp-123"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "userId",
+          "action"
+        ]
+      },
+      "CreateCourseDto": {
+        "type": "object",
+        "properties": {
+          "countryCode": {
+            "type": "string",
+            "example": "JP"
+          },
+          "code": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "slug": {
+            "type": "string",
+            "example": "jlpt-n5"
+          },
+          "englishName": {
+            "type": "string",
+            "example": "JLPT N5 Foundation"
+          },
+          "japaneseName": {
+            "type": "string",
+            "example": "日本語能力試験 N5"
+          },
+          "shortDescription": {
+            "type": "string",
+            "example": "Hiragana, Katakana, 100+ Kanji & core daily grammar"
+          },
+          "category": {
+            "type": "string",
+            "example": "JLPT"
+          },
+          "level": {
+            "type": "string",
+            "example": "N5"
+          },
+          "targetLanguage": {
+            "type": "string",
+            "example": "ja"
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "DRAFT"
+          }
+        },
+        "required": [
+          "countryCode",
+          "code",
+          "slug",
+          "englishName",
+          "category",
+          "level"
+        ]
+      },
+      "UpdateCourseDto": {
+        "type": "object",
+        "properties": {
+          "countryCode": {
             "type": "string"
           },
           "code": {
@@ -318,33 +4789,1609 @@
           "slug": {
             "type": "string"
           },
-          "track": {
+          "englishName": {
+            "type": "string"
+          },
+          "japaneseName": {
+            "type": "string"
+          },
+          "shortDescription": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "targetLanguage": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateCourseCategoryDto": {
+        "type": "object",
+        "properties": {
+          "title": {
             "type": "string",
-            "enum": [
-              "JLPT_N5",
-              "JLPT_N4",
-              "JFT_BASIC",
-              "SSW_SKILL_TEST"
-            ]
+            "example": "JLPT N3"
           },
-          "sswIndustryCode": {
-            "type": "object",
-            "nullable": true
+          "badgeLabel": {
+            "type": "string",
+            "example": "Intermediate"
           },
+          "description": {
+            "type": "string",
+            "example": "650+ Kanji, everyday reading & natural listening"
+          },
+          "ctaText": {
+            "type": "string",
+            "example": "Start JLPT N3"
+          },
+          "ctaLink": {
+            "type": "string",
+            "example": "/jlpt-n3"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#63BF47"
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "JP"
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "title",
+          "badgeLabel",
+          "description",
+          "ctaText",
+          "accentColor"
+        ]
+      },
+      "UpdateCourseCategoryDto": {
+        "type": "object",
+        "properties": {
           "title": {
             "type": "string"
           },
-          "isPublished": {
+          "badgeLabel": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "ctaText": {
+            "type": "string"
+          },
+          "ctaLink": {
+            "type": "string"
+          },
+          "accentColor": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string"
+          },
+          "displayOrder": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "SaveCategoryPageDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string"
+          },
+          "targetRoute": {
+            "type": "string",
+            "example": "/jlpt-n3"
+          },
+          "welcomeMessage": {
+            "type": "string",
+            "example": "Welcome to JLPT N3"
+          },
+          "heading": {
+            "type": "string",
+            "example": "Master JLPT N3 Step by Step"
+          },
+          "subheading": {
+            "type": "string",
+            "example": "Select a sub-category below to start practicing."
+          },
+          "subCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "targetRoute",
+          "welcomeMessage",
+          "heading",
+          "subCategories"
+        ]
+      },
+      "CreateQuestionDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "Q-N5-001"
+          },
+          "questionType": {
+            "type": "string",
+            "example": "MULTIPLE_CHOICE"
+          },
+          "courseCode": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "difficulty": {
+            "type": "number",
+            "example": 1
+          },
+          "instruction": {
+            "type": "string",
+            "example": "Select the topic particle."
+          },
+          "promptJson": {
+            "type": "object"
+          },
+          "answerKeyJson": {
+            "type": "object"
+          },
+          "explanationJson": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string",
+            "example": "DRAFT"
+          }
+        },
+        "required": [
+          "code",
+          "questionType",
+          "courseCode",
+          "difficulty",
+          "instruction",
+          "promptJson",
+          "answerKeyJson"
+        ]
+      },
+      "CreateTheoryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "TH-WA-001"
+          },
+          "title": {
+            "type": "string",
+            "example": "Topic Particle は (wa)"
+          },
+          "summary": {
+            "type": "string",
+            "example": "Core topic marker usage, affirmative & negative patterns."
+          },
+          "category": {
+            "type": "string",
+            "example": "GRAMMAR"
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "categoryTitle": {
+            "type": "string"
+          },
+          "subCategoryId": {
+            "type": "string"
+          },
+          "subCategoryTitle": {
+            "type": "string"
+          },
+          "documentHtml": {
+            "type": "string"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "SaveGameSequenceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "GAME-N5-L1"
+          },
+          "title": {
+            "type": "string",
+            "example": "JLPT N5 Lesson 1 — Greetings"
+          },
+          "courseCode": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wrongAnswerBehavior": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string",
+            "example": "DRAFT"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "courseCode",
+          "steps"
+        ]
+      },
+      "CourseDurationPlanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "standard-12"
+          },
+          "label": {
+            "type": "string",
+            "example": "1 year"
+          },
+          "pace": {
+            "type": "string",
+            "example": "STANDARD"
+          },
+          "months": {
+            "type": "number",
+            "example": 12
+          },
+          "priceUsd": {
+            "type": "number",
+            "example": 59.9
+          },
+          "active": {
+            "type": "boolean",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "pace",
+          "months",
+          "priceUsd"
+        ]
+      },
+      "SaveCourseDurationDto": {
+        "type": "object",
+        "properties": {
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1"
+          },
+          "minutesPerQuestion": {
+            "type": "number",
+            "example": 3
+          },
+          "minutesPerStudyDay": {
+            "type": "number",
+            "example": 25
+          },
+          "studyDaysPerWeek": {
+            "type": "number",
+            "example": 5
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CourseDurationPlanDto"
+            }
+          }
+        },
+        "required": [
+          "subCategoryId",
+          "minutesPerQuestion",
+          "minutesPerStudyDay",
+          "studyDaysPerWeek",
+          "plans"
+        ]
+      },
+      "SaveExamLevelDto": {
+        "type": "object",
+        "properties": {
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796340000000"
+          },
+          "subCategoryTitle": {
+            "type": "string",
+            "example": "Grammar & Particles"
+          },
+          "categoryPageRoute": {
+            "type": "string",
+            "example": "/jlpt-n3"
+          },
+          "examPath": {
+            "type": "string",
+            "example": "/exam/sub-1796340000000"
+          },
+          "levelNumber": {
+            "type": "number",
+            "example": 1
+          },
+          "levelTitle": {
+            "type": "string",
+            "example": "Level 1 — Core Particles"
+          },
+          "xpReward": {
+            "type": "number",
+            "example": 15
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "subCategoryId",
+          "levelNumber",
+          "levelTitle",
+          "questions"
+        ]
+      },
+      "SaveQuestionTheoryDto": {
+        "type": "object",
+        "properties": {
+          "examLevelId": {
+            "type": "string",
+            "example": "6b121cbc324ecabcb5cdd3d1"
+          },
+          "questionId": {
+            "type": "string",
+            "example": "q-1796349115891"
+          },
+          "theory": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "examLevelId",
+          "questionId",
+          "theory"
+        ]
+      },
+      "SaveLearningPathDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "example": "JLPT N5 Complete Gamified Path"
+          },
+          "description": {
+            "type": "string",
+            "example": "Step-by-step path for JLPT N5 learners."
+          },
+          "categoryId": {
+            "type": "string"
+          },
+          "categoryTitle": {
+            "type": "string"
+          },
+          "subCategoryId": {
+            "type": "string"
+          },
+          "subCategoryTitle": {
+            "type": "string"
+          },
+          "themeColor": {
+            "type": "string",
+            "example": "#7956CF"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#58CC02"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isTemplate": {
+            "type": "boolean",
+            "example": false
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "title",
+          "nodes"
+        ]
+      },
+      "SaveLearningPathOrganizerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "6b11e7be5dfebd1331af69cc"
+          },
+          "categoryTitle": {
+            "type": "string",
+            "example": "Japanese Language Learn & Practice"
+          },
+          "title": {
+            "type": "string",
+            "example": "Japanese Language Complete Connected Path"
+          },
+          "description": {
+            "type": "string",
+            "example": "Complete step-by-step progression connecting all sub-category paths."
+          },
+          "themeColor": {
+            "type": "string",
+            "example": "#000000"
+          },
+          "connectedSubCategoryIds": {
+            "example": [
+              "sub-1",
+              "sub-2"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enforceSequentialLock": {
+            "type": "boolean",
+            "example": true
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "categoryId",
+          "connectedSubCategoryIds"
+        ]
+      },
+      "CreateAdminUserDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "teacher@knowmili.com"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Kenji Sensei"
+          },
+          "password": {
+            "type": "string",
+            "example": "StrongPass123!"
+          },
+          "role": {
+            "type": "string",
+            "example": "TEACHER"
+          },
+          "targetTrack": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "locale": {
+            "type": "string",
+            "example": "en"
+          }
+        },
+        "required": [
+          "email",
+          "displayName",
+          "password",
+          "role"
+        ]
+      },
+      "UpdateAdminUserDto": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "targetTrack": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateStaffInvitationDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "new.teacher@knowmili.com"
+          },
+          "role": {
+            "type": "string",
+            "example": "TEACHER"
+          },
+          "note": {
+            "type": "string",
+            "example": "JLPT N5 & N4 content reviewer"
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ]
+      },
+      "SaveRolePolicyDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "example": "TEACHER"
+          },
+          "label": {
+            "type": "string",
+            "example": "Teacher"
+          },
+          "description": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "role",
+          "label",
+          "permissions"
+        ]
+      },
+      "CreateCountryDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "JP"
+          },
+          "name": {
+            "type": "string",
+            "example": "Japan"
+          },
+          "nativeName": {
+            "type": "string",
+            "example": "日本"
+          },
+          "tagline": {
+            "type": "string",
+            "example": "JLPT, JFT-Basic & SSW Skill Tests"
+          },
+          "flagEmoji": {
+            "type": "string",
+            "example": "🇯🇵"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#7956CF"
+          },
+          "isLocked": {
+            "type": "boolean",
+            "example": false
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "UpdateCountryDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "JP"
+          },
+          "name": {
+            "type": "string",
+            "example": "Japan"
+          },
+          "nativeName": {
+            "type": "string",
+            "example": "日本"
+          },
+          "tagline": {
+            "type": "string",
+            "example": "JLPT, JFT-Basic & SSW Skill Tests"
+          },
+          "flagEmoji": {
+            "type": "string",
+            "example": "🇯🇵"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#7956CF"
+          },
+          "isLocked": {
+            "type": "boolean",
+            "example": false
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          }
+        }
+      },
+      "SaveAlphabetPracticeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "JP"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "6b11e7be5dfebd1331af69cc"
+          },
+          "categoryTitle": {
+            "type": "string",
+            "example": "Japanese Language Learn & Practice"
+          },
+          "categoryRoute": {
+            "type": "string",
+            "example": "/japanese-language"
+          },
+          "courseId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "courseTitle": {
+            "type": "string",
+            "example": "Japanese Language N5"
+          },
+          "scriptName": {
+            "type": "string",
+            "example": "Hiragana"
+          },
+          "title": {
+            "type": "string",
+            "example": "Hiragana Vowels (あ・い・う・え・お)"
+          },
+          "description": {
+            "type": "string",
+            "example": "Master the 5 core Japanese vowel sounds and stroke shapes."
+          },
+          "cardTitle": {
+            "type": "string",
+            "example": "Hiragana Master Practice"
+          },
+          "cardBadge": {
+            "type": "string",
+            "example": "Foundation • Alphabet"
+          },
+          "cardDescription": {
+            "type": "string",
+            "example": "Learn & practice Hiragana characters with native audio and example words."
+          },
+          "cardCtaText": {
+            "type": "string",
+            "example": "Start Hiragana Practice"
+          },
+          "cardCtaLink": {
+            "type": "string",
+            "example": "/foundation/alphabet"
+          },
+          "scriptBadge": {
+            "type": "string",
+            "example": "あ"
+          },
+          "ttsLocale": {
+            "type": "string",
+            "example": "ja-JP"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#58CC02"
+          },
+          "xpReward": {
+            "type": "number",
+            "example": 15
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "tilesPerRow": {
+            "type": "number",
+            "example": 5
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          },
+          "subTopics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lessonArrangements": {
+            "type": "object"
+          },
+          "characters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "countryCode",
+          "scriptName",
+          "title",
+          "characters"
+        ]
+      },
+      "ReorderAlphabetPracticesDto": {
+        "type": "object",
+        "properties": {
+          "orderedIds": {
+            "example": [
+              "6b1906b32a2efcda16907386",
+              "6b1906b32a2efcda16907387"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "orderedIds"
+        ]
+      },
+      "SaveAlphabetLessonArrangementDto": {
+        "type": "object",
+        "properties": {
+          "practiceId": {
+            "type": "string",
+            "example": "6b1906b32a2efcda16907386"
+          },
+          "lessonArrangements": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "practiceId",
+          "lessonArrangements"
+        ]
+      },
+      "SaveReadingPracticeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": "string",
+            "example": "JP"
+          },
+          "levelLabel": {
+            "type": "string",
+            "example": "Foundation Level 1"
+          },
+          "title": {
+            "type": "string",
+            "example": "Self-Introduction (じこしょうかい)"
+          },
+          "passageText": {
+            "type": "string",
+            "example": "はじめまして。わたしは さくらです。にほんごを べんきょうしています。"
+          },
+          "phoneticGuide": {
+            "type": "string",
+            "example": "Hajimemashite. Watashi wa Sakura desu. Nihongo o benkyou shiteimasu."
+          },
+          "translationText": {
+            "type": "string",
+            "example": "Nice to meet you. I am Sakura. I am studying Japanese."
+          },
+          "ttsLocale": {
+            "type": "string",
+            "example": "ja-JP"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#0B5FFF"
+          },
+          "xpReward": {
+            "type": "number",
+            "example": 20
+          },
+          "displayOrder": {
+            "type": "number",
+            "example": 1
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          },
+          "passThreshold": {
+            "type": "number",
+            "example": 80
+          },
+          "acceptedVariants": {
+            "example": [
+              "初めまして。私はさくらです。"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "vocabulary": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "countryCode",
+          "title",
+          "passageText"
+        ]
+      },
+      "SaveVocabularyBankDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "6b11e7be5dfebd1331af69cc"
+          },
+          "categoryTitle": {
+            "type": "string",
+            "example": "Japanese Language Learn & Practice"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "subCategoryTitle": {
+            "type": "string",
+            "example": "Japanese Language N5"
+          },
+          "title": {
+            "type": "string",
+            "example": "JLPT N5 Complete Vocabulary Bank"
+          },
+          "description": {
+            "type": "string",
+            "example": "Structured Nouns, Verbs, Adjectives & Workplace terms grouped by topic and sub-topic."
+          },
+          "ttsLocale": {
+            "type": "string",
+            "example": "ja-JP"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#0B5FFF"
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "categoryId",
+          "title",
+          "topics"
+        ]
+      },
+      "SaveKanjiBankDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "example": "6b11e7be5dfebd1331af69cc"
+          },
+          "categoryTitle": {
+            "type": "string",
+            "example": "Japanese Language Learn & Practice"
+          },
+          "subCategoryId": {
+            "type": "string",
+            "example": "sub-1796355936699"
+          },
+          "subCategoryTitle": {
+            "type": "string",
+            "example": "Japanese Language N5"
+          },
+          "title": {
+            "type": "string",
+            "example": "JLPT N5 Complete Kanji Bank"
+          },
+          "description": {
+            "type": "string",
+            "example": "Essential Kanji grouped by thematic chapters with Onyomi, Kunyomi, radicals, stroke counts, mnemonics, and compound words."
+          },
+          "ttsLocale": {
+            "type": "string",
+            "example": "ja-JP"
+          },
+          "accentColor": {
+            "type": "string",
+            "example": "#7C3AED"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "example": "PUBLISHED"
+          }
+        },
+        "required": [
+          "categoryId",
+          "title",
+          "chapters"
+        ]
+      },
+      "SaveEmailCampaignDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "all",
+              "students",
+              "free",
+              "teachers"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "subject",
+          "body",
+          "audience"
+        ]
+      },
+      "SendEmailCampaignDto": {
+        "type": "object",
+        "properties": {
+          "testTo": {
+            "type": "string"
+          }
+        }
+      },
+      "SocialProfileItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "active": {
             "type": "boolean"
           }
         },
         "required": [
           "id",
-          "code",
-          "slug",
-          "track",
+          "platform",
+          "name",
+          "url",
+          "active"
+        ]
+      },
+      "SocialPostItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          },
+          "mediaUrl": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "caption",
+          "status"
+        ]
+      },
+      "SaveSocialConfigDto": {
+        "type": "object",
+        "properties": {
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SocialProfileItemDto"
+            }
+          },
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SocialPostItemDto"
+            }
+          }
+        },
+        "required": [
+          "profiles",
+          "posts"
+        ]
+      },
+      "SaveSystemSettingsDto": {
+        "type": "object",
+        "properties": {
+          "platformName": {
+            "type": "string",
+            "example": "Knowmili"
+          },
+          "supportEmail": {
+            "type": "string",
+            "example": "admin@knowmili.local"
+          },
+          "maintenanceMode": {
+            "type": "boolean"
+          },
+          "allowRegistration": {
+            "type": "boolean"
+          },
+          "requireEmailVerification": {
+            "type": "boolean"
+          },
+          "defaultLocale": {
+            "type": "string",
+            "example": "en"
+          },
+          "maxOtpAttempts": {
+            "type": "number",
+            "example": 5
+          }
+        }
+      },
+      "RemoveSystemUserDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "confirmEmail": {
+            "type": "string",
+            "example": "student@knowmili.local"
+          },
+          "actorUserId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "confirmEmail"
+        ]
+      },
+      "SaveEconomyConfigDto": {
+        "type": "object",
+        "properties": {
+          "maxHearts": {
+            "type": "number",
+            "example": 5
+          },
+          "refillMinutesPerHeart": {
+            "type": "number",
+            "example": 30
+          },
+          "welcomeGems": {
+            "type": "number",
+            "example": 250
+          },
+          "gemCostOneHeart": {
+            "type": "number",
+            "example": 100
+          },
+          "gemCostFullRefill": {
+            "type": "number",
+            "example": 350
+          },
+          "gemCostUnlimited24h": {
+            "type": "number",
+            "example": 600
+          },
+          "gemRewardLessonComplete": {
+            "type": "number",
+            "example": 15
+          },
+          "gemRewardPerfectBonus": {
+            "type": "number",
+            "example": 10
+          },
+          "gemRewardChest": {
+            "type": "number",
+            "example": 50
+          },
+          "practiceQuestionsPerHeart": {
+            "type": "number",
+            "example": 5
+          },
+          "gemCostStreakFreeze": {
+            "type": "number",
+            "example": 200
+          },
+          "maxStreakFreezes": {
+            "type": "number",
+            "example": 2
+          },
+          "gemRewardDailyGoalMet": {
+            "type": "number",
+            "example": 20
+          },
+          "gemRewardStreakMilestone7": {
+            "type": "number",
+            "example": 50
+          },
+          "dailyGemGiftEnabled": {
+            "type": "boolean",
+            "example": true
+          },
+          "dailyGemGiftAmount": {
+            "type": "number",
+            "example": 20
+          },
+          "heartsOnLevelComplete": {
+            "type": "number",
+            "example": 4
+          }
+        }
+      },
+      "SaveWrongAnswerConfigDto": {
+        "type": "object",
+        "properties": {
+          "enableEndLessonMistakeReplay": {
+            "type": "boolean",
+            "example": true
+          },
+          "deductHeartDuringReplay": {
+            "type": "boolean",
+            "example": false
+          },
+          "autoSaveToMistakesInbox": {
+            "type": "boolean",
+            "example": true
+          },
+          "scheduleSpacedRepetition": {
+            "type": "boolean",
+            "example": true
+          },
+          "srsBox1Hours": {
+            "type": "number",
+            "example": 4
+          },
+          "srsBox2Hours": {
+            "type": "number",
+            "example": 24
+          },
+          "srsBox3Hours": {
+            "type": "number",
+            "example": 72
+          },
+          "masteryStreakTarget": {
+            "type": "number",
+            "example": 3
+          }
+        }
+      },
+      "SaveLeaderboardConfigDto": {
+        "type": "object",
+        "properties": {
+          "promotionZoneCount": {
+            "type": "number",
+            "example": 10
+          },
+          "demotionZoneCount": {
+            "type": "number",
+            "example": 5
+          },
+          "gemPrizeRank1": {
+            "type": "number",
+            "example": 150
+          },
+          "gemPrizeRank2": {
+            "type": "number",
+            "example": 100
+          },
+          "gemPrizeRank3": {
+            "type": "number",
+            "example": 60
+          },
+          "gemPrizePromotion": {
+            "type": "number",
+            "example": 25
+          }
+        }
+      },
+      "UpdateUserLeagueTierDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "leagueTier": {
+            "type": "string",
+            "example": "GOLD"
+          }
+        },
+        "required": [
+          "userId",
+          "leagueTier"
+        ]
+      },
+      "SaveNotificationSystemConfigDto": {
+        "type": "object",
+        "properties": {
+          "masterNotificationsEnabled": {
+            "type": "boolean",
+            "example": true
+          },
+          "enableNavbarBellDropdown": {
+            "type": "boolean",
+            "example": true
+          },
+          "enableDashboardFeedCard": {
+            "type": "boolean",
+            "example": true
+          },
+          "enableTopStickyBanner": {
+            "type": "boolean",
+            "example": true
+          },
+          "enableBrowserPushAlerts": {
+            "type": "boolean",
+            "example": false
+          },
+          "maxDropdownItems": {
+            "type": "number",
+            "example": 10
+          },
+          "respectStudentDailyReminderOptOut": {
+            "type": "boolean",
+            "example": true
+          },
+          "automatedRules": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "SaveNotificationCampaignDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "example": "JLPT N5 Live Mock Weekend!"
+          },
+          "message": {
+            "type": "string",
+            "example": "Hi {name}, complete our new timed mock exam this weekend to earn bonus XP & Gems!"
+          },
+          "badge": {
+            "type": "string",
+            "example": "Exam Alert"
+          },
+          "tone": {
+            "type": "string",
+            "example": "lime"
+          },
+          "category": {
+            "type": "string",
+            "example": "ANNOUNCEMENT"
+          },
+          "priority": {
+            "type": "string",
+            "example": "HIGH"
+          },
+          "channels": {
+            "type": "object",
+            "example": {
+              "navbarDropdown": true,
+              "dashboardCard": true,
+              "topBanner": false
+            }
+          },
+          "audienceType": {
+            "type": "string",
+            "example": "ALL_STUDENTS"
+          },
+          "audienceValue": {
+            "type": "string",
+            "example": "JLPT_N5"
+          },
+          "audienceUserIds": {
+            "example": [],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "actionLabel": {
+            "type": "string",
+            "example": "Start Practice"
+          },
+          "actionTarget": {
+            "type": "string",
+            "example": "MOCKS"
+          },
+          "pinned": {
+            "type": "boolean",
+            "example": false
+          },
+          "dismissible": {
+            "type": "boolean",
+            "example": true
+          },
+          "status": {
+            "type": "string",
+            "example": "ACTIVE"
+          },
+          "startsAt": {
+            "type": "object",
+            "example": null
+          },
+          "expiresAt": {
+            "type": "object",
+            "example": null
+          }
+        },
+        "required": [
           "title",
-          "isPublished"
+          "message"
+        ]
+      },
+      "UpdateNotificationCampaignStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "example": "ACTIVE"
+          },
+          "retrigger": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
+      "SaveGlobalSubscriptionConfigDto": {
+        "type": "object",
+        "properties": {
+          "enforceDiamondQuestionCost": {
+            "type": "boolean",
+            "example": true
+          },
+          "chargeDiamondsOnMistakeReplay": {
+            "type": "boolean",
+            "example": false
+          },
+          "allowInstantStudentPlanSwitch": {
+            "type": "boolean",
+            "example": true
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "ApplySubscriptionBenefitsDto": {
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "example": "PRO"
+          }
+        },
+        "required": [
+          "planId"
+        ]
+      },
+      "AdminManualUserSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "6b1122f7727cebbf81b6d80a"
+          },
+          "planId": {
+            "type": "string",
+            "example": "PRO"
+          },
+          "grantPlanBundle": {
+            "type": "boolean",
+            "example": false
+          },
+          "setDiamonds": {
+            "type": "number",
+            "example": 100
+          },
+          "deltaDiamonds": {
+            "type": "number",
+            "example": 50
+          },
+          "setFreeQuestions": {
+            "type": "number",
+            "example": 20
+          },
+          "deltaFreeQuestions": {
+            "type": "number",
+            "example": 10
+          },
+          "note": {
+            "type": "string",
+            "example": "Manual admin adjustment"
+          }
+        },
+        "required": [
+          "userId"
+        ]
+      },
+      "ResolveSubscriptionRequestDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "example": "APPROVED"
+          }
+        },
+        "required": [
+          "decision"
         ]
       }
     }

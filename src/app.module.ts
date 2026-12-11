@@ -5,7 +5,6 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { validateEnv, type EnvConfig } from '@/config/env.schema';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
 import { MongoModule } from '@/infrastructure/mongo/mongo.module';
-import { PrismaModule } from '@/infrastructure/prisma/prisma.module';
 import { RedisModule } from '@/infrastructure/redis/redis.module';
 import { QueueModule } from '@/infrastructure/queue/queue.module';
 import { StorageModule } from '@/infrastructure/storage/storage.module';
@@ -37,7 +36,6 @@ import { SeedService } from './seed.service';
       ],
     }),
     MongoModule,
-    PrismaModule,
     RedisModule,
     QueueModule,
     StorageModule,

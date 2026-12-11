@@ -4,7 +4,7 @@
 
 Each domain module encapsulates its own controller, service, repository, and DTOs:
 
-- `health`: Liveness/readiness checks for PostgreSQL and Redis.
+- `health`: Liveness/readiness checks for MongoDB and Redis.
 - `auth` & `users`: Authentication, JWT/refresh token lifecycle, and RBAC (`STUDENT`, `ADMIN`, `CONTENT_EDITOR`).
 - `catalog`: Database-driven courses (`JLPT_N5`, `JLPT_N4`, `JFT_BASIC`, `SSW_SKILL_TEST`), `SswIndustry`, subjects, chapters, and localized translations.
 - `questions`: Question bank management with strict separation between student-facing DTOs and admin/evaluation payloads.
