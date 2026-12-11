@@ -298,26 +298,67 @@ export class CreateQuestionDto {
 }
 
 export class CreateTheoryDto {
-  @ApiProperty({ example: 'TH-WA-001' })
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(2)
-  code!: string;
+  id?: string;
+
+  @ApiPropertyOptional({ example: 'TH-WA-001' })
+  @IsOptional()
+  @IsString()
+  code?: string;
 
   @ApiProperty({ example: 'Topic Particle は (wa)' })
   @IsString()
-  @MinLength(2)
+  @MinLength(1)
   title!: string;
 
-  @ApiProperty({ example: 'GRAMMAR' })
+  @ApiPropertyOptional({ example: 'Core topic marker usage, affirmative & negative patterns.' })
+  @IsOptional()
   @IsString()
-  category!: string;
+  summary?: string;
+
+  @ApiPropertyOptional({ example: 'GRAMMAR' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  categoryTitle?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  subCategoryId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  subCategoryTitle?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  documentHtml?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsArray()
   blocks?: Array<Record<string, unknown>>;
 
-  @ApiPropertyOptional({ example: 'DRAFT' })
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsNumber()
+  displayOrder?: number;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
   @IsOptional()
   @IsString()
   status?: string;
@@ -470,6 +511,55 @@ export class SaveLearningPathDto {
   @IsOptional()
   @IsBoolean()
   isTemplate?: boolean;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+export class SaveLearningPathOrganizerDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: '6b11e7be5dfebd1331af69cc' })
+  @IsString()
+  @MinLength(1)
+  categoryId!: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language Learn & Practice' })
+  @IsOptional()
+  @IsString()
+  categoryTitle?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language Complete Connected Path' })
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @ApiPropertyOptional({
+    example: 'Complete step-by-step progression connecting all sub-category paths.',
+  })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ example: '#000000' })
+  @IsOptional()
+  @IsString()
+  themeColor?: string;
+
+  @ApiProperty({ example: ['sub-1', 'sub-2'] })
+  @IsArray()
+  @IsString({ each: true })
+  connectedSubCategoryIds!: string[];
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enforceSequentialLock?: boolean;
 
   @ApiPropertyOptional({ example: 'PUBLISHED' })
   @IsOptional()
@@ -668,4 +758,761 @@ export class UpdateCountryDto {
   @IsOptional()
   @IsNumber()
   displayOrder?: number;
+}
+
+export class SaveAlphabetPracticeDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: 'JP' })
+  @IsString()
+  @MinLength(2)
+  countryCode!: string;
+
+  @ApiPropertyOptional({ example: '6b11e7be5dfebd1331af69cc' })
+  @IsOptional()
+  @IsString()
+  categoryId?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language Learn & Practice' })
+  @IsOptional()
+  @IsString()
+  categoryTitle?: string;
+
+  @ApiPropertyOptional({ example: '/japanese-language' })
+  @IsOptional()
+  @IsString()
+  categoryRoute?: string;
+
+  @ApiPropertyOptional({ example: 'sub-1796355936699' })
+  @IsOptional()
+  @IsString()
+  courseId?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language N5' })
+  @IsOptional()
+  @IsString()
+  courseTitle?: string;
+
+  @ApiProperty({ example: 'Hiragana' })
+  @IsString()
+  @MinLength(1)
+  scriptName!: string;
+
+  @ApiProperty({ example: 'Hiragana Vowels (あ・い・う・え・お)' })
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiPropertyOptional({ example: 'Master the 5 core Japanese vowel sounds and stroke shapes.' })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ example: 'Hiragana Master Practice' })
+  @IsOptional()
+  @IsString()
+  cardTitle?: string;
+
+  @ApiPropertyOptional({ example: 'Foundation • Alphabet' })
+  @IsOptional()
+  @IsString()
+  cardBadge?: string;
+
+  @ApiPropertyOptional({
+    example: 'Learn & practice Hiragana characters with native audio and example words.',
+  })
+  @IsOptional()
+  @IsString()
+  cardDescription?: string;
+
+  @ApiPropertyOptional({ example: 'Start Hiragana Practice' })
+  @IsOptional()
+  @IsString()
+  cardCtaText?: string;
+
+  @ApiPropertyOptional({ example: '/foundation/alphabet' })
+  @IsOptional()
+  @IsString()
+  cardCtaLink?: string;
+
+  @ApiPropertyOptional({ example: 'あ' })
+  @IsOptional()
+  @IsString()
+  scriptBadge?: string;
+
+  @ApiPropertyOptional({ example: 'ja-JP' })
+  @IsOptional()
+  @IsString()
+  ttsLocale?: string;
+
+  @ApiPropertyOptional({ example: '#58CC02' })
+  @IsOptional()
+  @IsString()
+  accentColor?: string;
+
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @IsNumber()
+  xpReward?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsNumber()
+  displayOrder?: number;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsNumber()
+  tilesPerRow?: number;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
+  subTopics?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsObject()
+  lessonArrangements?: Record<string, unknown>;
+
+  @ApiProperty()
+  @IsArray()
+  characters!: Array<Record<string, unknown>>;
+}
+
+export class SaveAlphabetLessonArrangementDto {
+  @ApiProperty({ example: '6b1906b32a2efcda16907386' })
+  @IsString()
+  @MinLength(1)
+  practiceId!: string;
+
+  @ApiProperty()
+  @IsObject()
+  lessonArrangements!: Record<string, unknown>;
+}
+
+export class ReorderAlphabetPracticesDto {
+  @ApiProperty({ example: ['6b1906b32a2efcda16907386', '6b1906b32a2efcda16907387'] })
+  @IsArray()
+  @IsString({ each: true })
+  orderedIds!: string[];
+}
+
+export class SaveReadingPracticeDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: 'JP' })
+  @IsString()
+  @MinLength(2)
+  countryCode!: string;
+
+  @ApiPropertyOptional({ example: 'Foundation Level 1' })
+  @IsOptional()
+  @IsString()
+  levelLabel?: string;
+
+  @ApiProperty({ example: 'Self-Introduction (じこしょうかい)' })
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiProperty({ example: 'はじめまして。わたしは さくらです。にほんごを べんきょうしています。' })
+  @IsString()
+  @MinLength(1)
+  passageText!: string;
+
+  @ApiPropertyOptional({
+    example: 'Hajimemashite. Watashi wa Sakura desu. Nihongo o benkyou shiteimasu.',
+  })
+  @IsOptional()
+  @IsString()
+  phoneticGuide?: string;
+
+  @ApiPropertyOptional({
+    example: 'Nice to meet you. I am Sakura. I am studying Japanese.',
+  })
+  @IsOptional()
+  @IsString()
+  translationText?: string;
+
+  @ApiPropertyOptional({ example: 'ja-JP' })
+  @IsOptional()
+  @IsString()
+  ttsLocale?: string;
+
+  @ApiPropertyOptional({ example: '#0B5FFF' })
+  @IsOptional()
+  @IsString()
+  accentColor?: string;
+
+  @ApiPropertyOptional({ example: 20 })
+  @IsOptional()
+  @IsNumber()
+  xpReward?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsNumber()
+  displayOrder?: number;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional({ example: 80 })
+  @IsOptional()
+  @IsNumber()
+  passThreshold?: number;
+
+  @ApiPropertyOptional({ example: ['初めまして。私はさくらです。'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  acceptedVariants?: string[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
+  vocabulary?: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
+  questions?: Array<Record<string, unknown>>;
+}
+
+export class SaveVocabularyBankDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: '6b11e7be5dfebd1331af69cc' })
+  @IsString()
+  @MinLength(1)
+  categoryId!: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language Learn & Practice' })
+  @IsOptional()
+  @IsString()
+  categoryTitle?: string;
+
+  @ApiPropertyOptional({ example: 'sub-1796355936699' })
+  @IsOptional()
+  @IsString()
+  subCategoryId?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language N5' })
+  @IsOptional()
+  @IsString()
+  subCategoryTitle?: string;
+
+  @ApiProperty({ example: 'JLPT N5 Complete Vocabulary Bank' })
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiPropertyOptional({
+    example: 'Structured Nouns, Verbs, Adjectives & Workplace terms grouped by topic and sub-topic.',
+  })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ example: 'ja-JP' })
+  @IsOptional()
+  @IsString()
+  ttsLocale?: string;
+
+  @ApiPropertyOptional({ example: '#0B5FFF' })
+  @IsOptional()
+  @IsString()
+  accentColor?: string;
+
+  @ApiProperty()
+  @IsArray()
+  topics!: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+export class SaveKanjiBankDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: '6b11e7be5dfebd1331af69cc' })
+  @IsString()
+  @MinLength(1)
+  categoryId!: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language Learn & Practice' })
+  @IsOptional()
+  @IsString()
+  categoryTitle?: string;
+
+  @ApiPropertyOptional({ example: 'sub-1796355936699' })
+  @IsOptional()
+  @IsString()
+  subCategoryId?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese Language N5' })
+  @IsOptional()
+  @IsString()
+  subCategoryTitle?: string;
+
+  @ApiProperty({ example: 'JLPT N5 Complete Kanji Bank' })
+  @IsString()
+  @MinLength(1)
+  title!: string;
+
+  @ApiPropertyOptional({
+    example:
+      'Essential Kanji grouped by thematic chapters with Onyomi, Kunyomi, radicals, stroke counts, mnemonics, and compound words.',
+  })
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @ApiPropertyOptional({ example: 'ja-JP' })
+  @IsOptional()
+  @IsString()
+  ttsLocale?: string;
+
+  @ApiPropertyOptional({ example: '#7C3AED' })
+  @IsOptional()
+  @IsString()
+  accentColor?: string;
+
+  @ApiProperty()
+  @IsArray()
+  chapters!: Array<Record<string, unknown>>;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+export class SaveEconomyConfigDto {
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxHearts?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  refillMinutesPerHeart?: number;
+
+  @ApiPropertyOptional({ example: 250 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  welcomeGems?: number;
+
+  @ApiPropertyOptional({ example: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  gemCostOneHeart?: number;
+
+  @ApiPropertyOptional({ example: 350 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  gemCostFullRefill?: number;
+
+  @ApiPropertyOptional({ example: 600 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  gemCostUnlimited24h?: number;
+
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemRewardLessonComplete?: number;
+
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemRewardPerfectBonus?: number;
+
+  @ApiPropertyOptional({ example: 50 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemRewardChest?: number;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  practiceQuestionsPerHeart?: number;
+
+  @ApiPropertyOptional({ example: 200 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  gemCostStreakFreeze?: number;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxStreakFreezes?: number;
+
+  @ApiPropertyOptional({ example: 20 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemRewardDailyGoalMet?: number;
+
+  @ApiPropertyOptional({ example: 50 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemRewardStreakMilestone7?: number;
+}
+
+export class SaveWrongAnswerConfigDto {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enableEndLessonMistakeReplay?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  deductHeartDuringReplay?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  autoSaveToMistakesInbox?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  scheduleSpacedRepetition?: boolean;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  srsBox1Hours?: number;
+
+  @ApiPropertyOptional({ example: 24 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  srsBox2Hours?: number;
+
+  @ApiPropertyOptional({ example: 72 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  srsBox3Hours?: number;
+
+  @ApiPropertyOptional({ example: 3 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  masteryStreakTarget?: number;
+}
+
+export class SaveLeaderboardConfigDto {
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  promotionZoneCount?: number;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  demotionZoneCount?: number;
+
+  @ApiPropertyOptional({ example: 150 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemPrizeRank1?: number;
+
+  @ApiPropertyOptional({ example: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemPrizeRank2?: number;
+
+  @ApiPropertyOptional({ example: 60 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemPrizeRank3?: number;
+
+  @ApiPropertyOptional({ example: 25 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  gemPrizePromotion?: number;
+}
+
+export class UpdateUserLeagueTierDto {
+  @ApiProperty({ example: '6b1122f7727cebbf81b6d80a' })
+  @IsString()
+  @MinLength(1)
+  userId!: string;
+
+  @ApiProperty({ example: 'GOLD' })
+  @IsString()
+  leagueTier!: 'BRONZE' | 'SILVER' | 'GOLD' | 'SAPPHIRE' | 'DIAMOND';
+}
+
+export class SaveNotificationSystemConfigDto {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  masterNotificationsEnabled?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enableNavbarBellDropdown?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enableDashboardFeedCard?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enableTopStickyBanner?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  enableBrowserPushAlerts?: boolean;
+
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  maxDropdownItems?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  respectStudentDailyReminderOptOut?: boolean;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  automatedRules?: Array<Record<string, unknown>>;
+}
+
+export class SaveNotificationCampaignDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @ApiProperty({ example: 'JLPT N5 Live Mock Weekend!' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @ApiProperty({
+    example: 'Hi {name}, complete our new timed mock exam this weekend to earn bonus XP & Gems!',
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(600)
+  message!: string;
+
+  @ApiPropertyOptional({ example: 'Exam Alert' })
+  @IsOptional()
+  @IsString()
+  badge?: string;
+
+  @ApiPropertyOptional({ example: 'lime' })
+  @IsOptional()
+  @IsString()
+  tone?: string;
+
+  @ApiPropertyOptional({ example: 'ANNOUNCEMENT' })
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @ApiPropertyOptional({ example: 'HIGH' })
+  @IsOptional()
+  @IsString()
+  priority?: string;
+
+  @ApiPropertyOptional({
+    example: { navbarDropdown: true, dashboardCard: true, topBanner: false },
+  })
+  @IsOptional()
+  @IsObject()
+  channels?: Record<string, unknown>;
+
+  @ApiPropertyOptional({ example: 'ALL_STUDENTS' })
+  @IsOptional()
+  @IsString()
+  audienceType?: string;
+
+  @ApiPropertyOptional({ example: 'JLPT_N5' })
+  @IsOptional()
+  @IsString()
+  audienceValue?: string;
+
+  @ApiPropertyOptional({ example: [] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  audienceUserIds?: string[];
+
+  @ApiPropertyOptional({ example: 'Start Practice' })
+  @IsOptional()
+  @IsString()
+  actionLabel?: string;
+
+  @ApiPropertyOptional({ example: 'MOCKS' })
+  @IsOptional()
+  @IsString()
+  actionTarget?: string;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  dismissible?: boolean;
+
+  @ApiPropertyOptional({ example: 'ACTIVE' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional({ example: null })
+  @IsOptional()
+  @IsString()
+  startsAt?: string | null;
+
+  @ApiPropertyOptional({ example: null })
+  @IsOptional()
+  @IsString()
+  expiresAt?: string | null;
+}
+
+export class UpdateNotificationCampaignStatusDto {
+  @ApiPropertyOptional({ example: 'ACTIVE' })
+  @IsOptional()
+  @IsString()
+  status?: string;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  retrigger?: boolean;
+}
+
+export class SaveGlobalSubscriptionConfigDto {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  enforceDiamondQuestionCost?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  chargeDiamondsOnMistakeReplay?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  allowInstantStudentPlanSwitch?: boolean;
+
+  @ApiPropertyOptional({ type: [Object] })
+  @IsOptional()
+  @IsArray()
+  plans?: Array<Record<string, unknown>>;
+}
+
+export class AdminManualUserSubscriptionDto {
+  @ApiProperty({ example: '6b1122f7727cebbf81b6d80a' })
+  @IsString()
+  @MinLength(1)
+  userId!: string;
+
+  @ApiPropertyOptional({ example: 'PRO' })
+  @IsOptional()
+  @IsString()
+  planId?: string;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  grantPlanBundle?: boolean;
+
+  @ApiPropertyOptional({ example: 100 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  setDiamonds?: number;
+
+  @ApiPropertyOptional({ example: 50 })
+  @IsOptional()
+  @IsInt()
+  deltaDiamonds?: number;
+
+  @ApiPropertyOptional({ example: 20 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  setFreeQuestions?: number;
+
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @IsInt()
+  deltaFreeQuestions?: number;
+
+  @ApiPropertyOptional({ example: 'Manual admin adjustment' })
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+export class ResolveSubscriptionRequestDto {
+  @ApiProperty({ example: 'APPROVED' })
+  @IsString()
+  decision!: 'APPROVED' | 'REJECTED';
 }

@@ -3,6 +3,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '@/common/decorators/public.decorator';
 import { AdminService } from './admin.service';
 import {
+  AdminManualUserSubscriptionDto,
   CreateAdminUserDto,
   CreateCountryDto,
   CreateCourseCategoryDto,
@@ -10,16 +11,32 @@ import {
   CreateQuestionDto,
   CreateStaffInvitationDto,
   CreateTheoryDto,
+  ReorderAlphabetPracticesDto,
+  ResolveSubscriptionRequestDto,
+  SaveAlphabetLessonArrangementDto,
+  SaveAlphabetPracticeDto,
   SaveCategoryPageDto,
+  SaveEconomyConfigDto,
   SaveExamLevelDto,
   SaveGameSequenceDto,
+  SaveGlobalSubscriptionConfigDto,
+  SaveKanjiBankDto,
+  SaveLeaderboardConfigDto,
   SaveLearningPathDto,
+  SaveLearningPathOrganizerDto,
+  SaveNotificationCampaignDto,
+  SaveNotificationSystemConfigDto,
   SaveQuestionTheoryDto,
+  SaveReadingPracticeDto,
   SaveRolePolicyDto,
+  SaveVocabularyBankDto,
+  SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
   UpdateCourseCategoryDto,
   UpdateCourseDto,
+  UpdateNotificationCampaignStatusDto,
+  UpdateUserLeagueTierDto,
 } from './dto/admin.dto';
 
 @ApiTags('Admin')
@@ -147,6 +164,20 @@ export class AdminController {
   }
 
   @Public()
+  @Put('theory')
+  @ApiOperation({ summary: 'Create or update a rich Course Category / Sub-Category theory document' })
+  saveTheory(@Body() dto: CreateTheoryDto) {
+    return this.adminService.saveTheory(dto);
+  }
+
+  @Public()
+  @Delete('theory/:id')
+  @ApiOperation({ summary: 'Delete a theory document' })
+  deleteTheory(@Param('id') id: string) {
+    return this.adminService.deleteTheory(id);
+  }
+
+  @Public()
   @Get('game-sequences')
   @ApiOperation({ summary: 'List all configured game lesson sequences' })
   listGameSequences() {
@@ -207,6 +238,31 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete a learning path or template' })
   deleteLearningPath(@Param('id') id: string) {
     return this.adminService.deleteLearningPath(id);
+  }
+
+  @Public()
+  @Get('learning-path-organizers')
+  @ApiOperation({
+    summary: 'List Course Category learning path connecting orders across sub-categories',
+  })
+  listLearningPathOrganizers() {
+    return this.adminService.listLearningPathOrganizers();
+  }
+
+  @Public()
+  @Put('learning-path-organizers')
+  @ApiOperation({
+    summary: 'Save Course Category sub-category learning path connecting order',
+  })
+  saveLearningPathOrganizer(@Body() dto: SaveLearningPathOrganizerDto) {
+    return this.adminService.saveLearningPathOrganizer(dto);
+  }
+
+  @Public()
+  @Delete('learning-path-organizers/:id')
+  @ApiOperation({ summary: 'Delete a Course Category learning path organizer configuration' })
+  deleteLearningPathOrganizer(@Param('id') id: string) {
+    return this.adminService.deleteLearningPathOrganizer(id);
   }
 
   @Public()
@@ -319,5 +375,254 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete a country' })
   deleteCountry(@Param('id') id: string) {
     return this.adminService.deleteCountry(id);
+  }
+
+  @Public()
+  @Get('foundation/alphabet-practice')
+  @ApiOperation({ summary: 'List Foundation Level Alphabet Practice sets' })
+  listAlphabetPractices(@Query('countryCode') countryCode?: string) {
+    return this.adminService.listAlphabetPractices(countryCode);
+  }
+
+  @Public()
+  @Put('foundation/alphabet-practice')
+  @ApiOperation({ summary: 'Create or update a Foundation Level Alphabet Practice set' })
+  saveAlphabetPractice(@Body() dto: SaveAlphabetPracticeDto) {
+    return this.adminService.saveAlphabetPractice(dto);
+  }
+
+  @Public()
+  @Put('foundation/alphabet-practice/reorder')
+  @ApiOperation({ summary: 'Update the card arrangement order of Foundation Alphabet Practice sets' })
+  reorderAlphabetPractices(@Body() dto: ReorderAlphabetPracticesDto) {
+    return this.adminService.reorderAlphabetPractices(dto);
+  }
+
+  @Public()
+  @Delete('foundation/alphabet-practice/:id')
+  @ApiOperation({ summary: 'Delete a Foundation Level Alphabet Practice set' })
+  deleteAlphabetPractice(@Param('id') id: string) {
+    return this.adminService.deleteAlphabetPractice(id);
+  }
+
+  @Public()
+  @Put('foundation/alphabet-lesson-arranger')
+  @ApiOperation({
+    summary: 'Save per-character 5-stage interactive lesson arrangements for an Alphabet Practice',
+  })
+  saveAlphabetLessonArrangements(@Body() dto: SaveAlphabetLessonArrangementDto) {
+    return this.adminService.saveAlphabetLessonArrangements(dto);
+  }
+
+  @Public()
+  @Get('foundation/reading-practice')
+  @ApiOperation({ summary: 'List Foundation Level Reading Practice passages' })
+  listReadingPractices(@Query('countryCode') countryCode?: string) {
+    return this.adminService.listReadingPractices(countryCode);
+  }
+
+  @Public()
+  @Put('foundation/reading-practice')
+  @ApiOperation({ summary: 'Create or update a Foundation Level Reading Practice passage' })
+  saveReadingPractice(@Body() dto: SaveReadingPracticeDto) {
+    return this.adminService.saveReadingPractice(dto);
+  }
+
+  @Public()
+  @Delete('foundation/reading-practice/:id')
+  @ApiOperation({ summary: 'Delete a Foundation Level Reading Practice passage' })
+  deleteReadingPractice(@Param('id') id: string) {
+    return this.adminService.deleteReadingPractice(id);
+  }
+
+  @Public()
+  @Get('vocabulary-banks')
+  @ApiOperation({ summary: 'List all Course Category & Sub-Category Vocabulary Banks' })
+  listVocabularyBanks() {
+    return this.adminService.listVocabularyBanks();
+  }
+
+  @Public()
+  @Put('vocabulary-banks')
+  @ApiOperation({
+    summary: 'Create or update a multi-topic, dynamic-grid Vocabulary Bank for a Course / Sub-Category',
+  })
+  saveVocabularyBank(@Body() dto: SaveVocabularyBankDto) {
+    return this.adminService.saveVocabularyBank(dto);
+  }
+
+  @Public()
+  @Delete('vocabulary-banks/:id')
+  @ApiOperation({ summary: 'Delete a Vocabulary Bank' })
+  deleteVocabularyBank(@Param('id') id: string) {
+    return this.adminService.deleteVocabularyBank(id);
+  }
+
+  @Public()
+  @Get('kanji-banks')
+  @ApiOperation({ summary: 'List all Course Category & Sub-Category Kanji Banks' })
+  listKanjiBanks() {
+    return this.adminService.listKanjiBanks();
+  }
+
+  @Public()
+  @Put('kanji-banks')
+  @ApiOperation({
+    summary: 'Create or update a thematic multi-chapter Kanji Bank for a Course / Sub-Category',
+  })
+  saveKanjiBank(@Body() dto: SaveKanjiBankDto) {
+    return this.adminService.saveKanjiBank(dto);
+  }
+
+  @Public()
+  @Delete('kanji-banks/:id')
+  @ApiOperation({ summary: 'Delete a Kanji Bank' })
+  deleteKanjiBank(@Param('id') id: string) {
+    return this.adminService.deleteKanjiBank(id);
+  }
+
+  @Public()
+  @Get('economy-config')
+  @ApiOperation({ summary: 'Get global Hearts, Auto-Refill, and Gems Economy configuration' })
+  getEconomyConfig() {
+    return this.adminService.getEconomyConfig();
+  }
+
+  @Public()
+  @Put('economy-config')
+  @ApiOperation({ summary: 'Update global Hearts, Auto-Refill, and Gems Economy configuration' })
+  saveEconomyConfig(@Body() dto: SaveEconomyConfigDto) {
+    return this.adminService.saveEconomyConfig(dto);
+  }
+
+  @Public()
+  @Get('wrong-answer-config')
+  @ApiOperation({ summary: 'Get Mistake Replay & Spaced Repetition rules' })
+  getWrongAnswerConfig() {
+    return this.adminService.getWrongAnswerConfig();
+  }
+
+  @Public()
+  @Put('wrong-answer-config')
+  @ApiOperation({ summary: 'Save Mistake Replay & Spaced Repetition rules' })
+  saveWrongAnswerConfig(@Body() dto: SaveWrongAnswerConfigDto) {
+    return this.adminService.saveWrongAnswerConfig(dto);
+  }
+
+  @Public()
+  @Get('leaderboards')
+  @ApiOperation({ summary: 'Get Weekly Leagues config and live 5-league student standings' })
+  getAdminLeaderboardsOverview() {
+    return this.adminService.getAdminLeaderboardsOverview();
+  }
+
+  @Public()
+  @Put('leaderboards/config')
+  @ApiOperation({ summary: 'Update Weekly Leagues promotion/demotion rules and Gem prizes' })
+  saveLeaderboardConfig(@Body() dto: SaveLeaderboardConfigDto) {
+    return this.adminService.saveLeaderboardConfig(dto);
+  }
+
+  @Public()
+  @Put('leaderboards/user-tier')
+  @ApiOperation({ summary: 'Manually assign or promote a student into a specific League Tier' })
+  updateUserLeagueTier(@Body() dto: UpdateUserLeagueTierDto) {
+    return this.adminService.updateUserLeagueTier(dto);
+  }
+
+  @Public()
+  @Post('leaderboards/settle-week')
+  @ApiOperation({
+    summary: 'Settle current week standings: promote Top 10, demote bottom zone, and award Gem prizes',
+  })
+  settleWeeklyLeaguesNow() {
+    return this.adminService.settleWeeklyLeaguesNow();
+  }
+
+  @Public()
+  @Get('notifications/overview')
+  @ApiOperation({
+    summary:
+      'Get global notification channels, automated trigger rules, custom broadcast campaigns, audience targets, and delivery analytics',
+  })
+  getNotificationsAdminOverview() {
+    return this.adminService.getNotificationsAdminOverview();
+  }
+
+  @Public()
+  @Put('notifications/config')
+  @ApiOperation({
+    summary: 'Update master notification channels and automated notification rule templates/toggles',
+  })
+  saveNotificationSystemConfig(@Body() dto: SaveNotificationSystemConfigDto) {
+    return this.adminService.saveNotificationSystemConfig(dto);
+  }
+
+  @Public()
+  @Put('notifications/campaigns')
+  @ApiOperation({
+    summary: 'Create or update a targeted notification campaign, broadcast, or top dashboard banner',
+  })
+  saveNotificationCampaign(@Body() dto: SaveNotificationCampaignDto) {
+    return this.adminService.saveNotificationCampaign(dto);
+  }
+
+  @Public()
+  @Patch('notifications/campaigns/:id/status')
+  @ApiOperation({
+    summary: 'Pause, resume, archive, or re-trigger a notification campaign to all eligible students',
+  })
+  updateNotificationCampaignStatus(
+    @Param('id') id: string,
+    @Body() dto: UpdateNotificationCampaignStatusDto,
+  ) {
+    return this.adminService.updateNotificationCampaignStatus(id, dto);
+  }
+
+  @Public()
+  @Delete('notifications/campaigns/:id')
+  @ApiOperation({ summary: 'Delete a notification campaign and its delivery state records' })
+  deleteNotificationCampaign(@Param('id') id: string) {
+    return this.adminService.deleteNotificationCampaign(id);
+  }
+
+  @Public()
+  @Get('subscriptions/overview')
+  @ApiOperation({
+    summary:
+      'Get 4 subscription pricing plans, Diamond question rules, student subscription roster, and ledger',
+  })
+  getAdminSubscriptionsOverview() {
+    return this.adminService.getAdminSubscriptionsOverview();
+  }
+
+  @Public()
+  @Put('subscriptions/config')
+  @ApiOperation({
+    summary:
+      'Manually configure all 4 pricing plans (Free, Pro, Max, Supreme), starter Diamonds, daily Diamonds, question cost, and welcome free questions',
+  })
+  saveGlobalSubscriptionConfig(@Body() dto: SaveGlobalSubscriptionConfigDto) {
+    return this.adminService.saveGlobalSubscriptionConfig(dto);
+  }
+
+  @Public()
+  @Put('subscriptions/user-wallet')
+  @ApiOperation({
+    summary:
+      'Manually assign a student subscription plan, adjust Diamonds balance, or grant welcome/bonus free questions',
+  })
+  adminManualUpdateUserSubscription(@Body() dto: AdminManualUserSubscriptionDto) {
+    return this.adminService.adminManualUpdateUserSubscription(dto);
+  }
+
+  @Public()
+  @Post('subscriptions/ledger/:id/resolve')
+  @ApiOperation({ summary: 'Approve or reject a pending student subscription upgrade request' })
+  resolveSubscriptionRequest(
+    @Param('id') id: string,
+    @Body() dto: ResolveSubscriptionRequestDto,
+  ) {
+    return this.adminService.resolveSubscriptionRequest(id, dto);
   }
 }

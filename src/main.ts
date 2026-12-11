@@ -25,6 +25,8 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
+
+
   app.setGlobalPrefix(apiPrefix);
   app.useGlobalPipes(
     new ValidationPipe({

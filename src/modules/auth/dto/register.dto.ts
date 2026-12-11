@@ -16,18 +16,15 @@ export class RegisterDto {
   @MinLength(8)
   password!: string;
 
-  @ApiPropertyOptional({
-    enum: ['JLPT_N5', 'JLPT_N4', 'JFT_BASIC', 'SSW_SKILL_TEST'],
-    default: 'JLPT_N5',
-  })
+  @ApiPropertyOptional({ default: 'JLPT_N5' })
   @IsOptional()
-  @IsIn(['JLPT_N5', 'JLPT_N4', 'JFT_BASIC', 'SSW_SKILL_TEST'])
-  targetTrack?: 'JLPT_N5' | 'JLPT_N4' | 'JFT_BASIC' | 'SSW_SKILL_TEST';
+  @IsString()
+  targetTrack?: string;
 
   @ApiPropertyOptional({ enum: ['en', 'si', 'ta', 'vi', 'id', 'ne'], default: 'en' })
   @IsOptional()
-  @IsIn(['en', 'si', 'ta', 'vi', 'id', 'ne'])
-  locale?: 'en' | 'si' | 'ta' | 'vi' | 'id' | 'ne';
+  @IsString()
+  locale?: string;
 
   @ApiPropertyOptional({ enum: ['STUDENT', 'TEACHER'], default: 'STUDENT' })
   @IsOptional()

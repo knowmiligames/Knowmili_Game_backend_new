@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ObjectId } from 'mongodb';
 import { MongoService } from '@/infrastructure/mongo/mongo.service';
+import { normalizeGlobalSubscriptionConfig } from '@/common/subscriptions/subscription-defaults';
 import { Role } from '@/common/types/role.enum';
 
 export interface UserDocument {
@@ -13,6 +14,9 @@ export interface UserDocument {
   locale: string;
   isActive: boolean;
   emailVerified?: boolean;
+  googleId?: string;
+  avatarUrl?: string;
+  authProvider?: 'LOCAL' | 'GOOGLE';
   verificationCode?: string | null;
   verificationCodeExpiresAt?: Date | null;
   otpAttempts?: number;
@@ -59,6 +63,7 @@ export class AuthRepository {
     };
 
     const result = await db.collection<UserDocument>('users').insertOne(doc);
+    await this.initializeStarterSubscriptionWallet(result.insertedId.toHexString(), now);
     return { ...doc, _id: result.insertedId };
   }
 
@@ -137,5 +142,134 @@ export class AuthRepository {
       .collection<UserDocument>('users')
       .updateOne({ _id: new ObjectId(id) }, { $set: { passwordHash, updatedAt: new Date() } });
     return res.matchedCount > 0;
+  }
+
+  async createGoogleUser(input: {
+    email: string;
+    displayName: string;
+    passwordHash: string;
+    googleId: string;
+    avatarUrl?: string;
+    role: Role;
+  }): Promise<UserDocument> {
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const doc: UserDocument = {
+      email: input.email.toLowerCase().trim(),
+      passwordHash: input.passwordHash,
+      displayName: input.displayName.trim() || 'Learner',
+      role: input.role,
+      targetTrack: 'JLPT_N5',
+      locale: 'en',
+      isActive: true,
+      emailVerified: true,
+      googleId: input.googleId,
+      ...(input.avatarUrl ? { avatarUrl: input.avatarUrl } : {}),
+      authProvider: 'GOOGLE',
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const result = await db.collection<UserDocument>('users').insertOne(doc);
+    await this.initializeStarterSubscriptionWallet(result.insertedId.toHexString(), now);
+    return { ...doc, _id: result.insertedId };
+  }
+
+  private async initializeStarterSubscriptionWallet(userId: string, now: Date): Promise<void> {
+    const db = await this.mongo.getDb();
+    const [subCfgDoc, ecoCfgDoc] = await Promise.all([
+      db.collection('admin_subscription_config').findOne({ key: 'GLOBAL' }),
+      db.collection('admin_economy_config').findOne({ key: 'GLOBAL' }),
+    ]);
+    const subCfg = normalizeGlobalSubscriptionConfig(
+      subCfgDoc as Record<string, unknown> | null,
+    );
+    const freePlan = subCfg.plans.find((p) => p.planId === 'FREE') ?? subCfg.plans[0]!;
+    const maxHearts = Math.max(1, Number(ecoCfgDoc?.maxHearts ?? 5));
+    const welcomeGems = Math.max(0, Number(ecoCfgDoc?.welcomeGems ?? 250));
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    const todayKey = `${y}-${m}-${d}`;
+
+    await db.collection('user_economy_wallets').updateOne(
+      { userId },
+      {
+        $setOnInsert: {
+          userId,
+          hearts: maxHearts,
+          gems: welcomeGems,
+          planId: 'FREE',
+          diamonds: freePlan.welcomeDiamonds,
+          freeQuestionsRemaining: freePlan.welcomeFreeQuestions,
+          totalQuestionsAnswered: 0,
+          lastDailyDiamondsDate: todayKey,
+          subscriptionInitialized: true,
+          subscriptionUpdatedAt: now,
+          lastRefillAnchorAt: null,
+          unlimitedHeartsUntil: null,
+          claimedKeys: [],
+          currentStreak: 0,
+          longestStreak: 0,
+          streakFreezes: 0,
+          activeDates: [],
+          frozenDates: [],
+          dailyXpByDate: {},
+          dailyGoalTier: 'REGULAR',
+          dailyGoalXp: 20,
+          dailyGoalRewardedDates: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  async linkGoogleAccount(
+    id: string,
+    googleId: string,
+    avatarUrl?: string,
+  ): Promise<UserDocument | null> {
+    if (!ObjectId.isValid(id)) return null;
+    const db = await this.mongo.getDb();
+    return db.collection<UserDocument>('users').findOneAndUpdate(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          googleId,
+          emailVerified: true,
+          verificationCode: null,
+          verificationCodeExpiresAt: null,
+          otpAttempts: 0,
+          ...(avatarUrl ? { avatarUrl } : {}),
+          updatedAt: new Date(),
+        },
+      },
+      { returnDocument: 'after' },
+    );
+  }
+
+  async getStoredGoogleClientId(): Promise<string> {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_auth_settings').findOne({ key: 'GOOGLE_OAUTH' });
+    return doc?.clientId ? String(doc.clientId).trim() : '';
+  }
+
+  async saveStoredGoogleClientId(clientId: string): Promise<string> {
+    const clean = clientId.trim();
+    const db = await this.mongo.getDb();
+    await db.collection('admin_auth_settings').updateOne(
+      { key: 'GOOGLE_OAUTH' },
+      {
+        $set: {
+          key: 'GOOGLE_OAUTH',
+          clientId: clean,
+          updatedAt: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+    return clean;
   }
 }

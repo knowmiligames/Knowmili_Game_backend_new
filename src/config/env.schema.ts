@@ -36,6 +36,7 @@ export const envSchema = z.object({
 
   GOOGLE_GMAIL: z.string().email().optional(),
   GOOGLE_PASSWORD: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

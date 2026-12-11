@@ -15,6 +15,7 @@ import { EmailService } from './email.service';
 import { Role } from '@/common/types/role.enum';
 import type { RegisterDto } from './dto/register.dto';
 import type { LoginDto } from './dto/login.dto';
+import type { GoogleAuthDto } from './dto/google-auth.dto';
 import type { AuthResponseDto } from './dto/auth-response.dto';
 import type { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
 
@@ -168,6 +169,149 @@ export class AuthService {
     }
 
     return this.buildAuthResponse(user);
+  }
+
+  async getGoogleOAuthConfig() {
+    const envClientId = (
+      this.configService.get('GOOGLE_CLIENT_ID', { infer: true }) || ''
+    ).trim();
+    const storedClientId = await this.authRepository.getStoredGoogleClientId();
+    const clientId = envClientId || storedClientId;
+    return {
+      clientId,
+      configured: Boolean(clientId),
+    };
+  }
+
+  async saveGoogleOAuthConfig(rawClientId: string) {
+    const clean = rawClientId.trim();
+    if (!clean.endsWith('.apps.googleusercontent.com')) {
+      throw new BadRequestException(
+        'Please enter a valid Google OAuth 2.0 Web Client ID ending in .apps.googleusercontent.com',
+      );
+    }
+    const saved = await this.authRepository.saveStoredGoogleClientId(clean);
+    return {
+      clientId: saved,
+      configured: true,
+    };
+  }
+
+  async googleAuthenticate(dto: GoogleAuthDto): Promise<AuthResponseDto> {
+    if (!dto.accessToken && !dto.idToken) {
+      throw new BadRequestException('Google OAuth token is required');
+    }
+
+    const { clientId: configuredClientId } = await this.getGoogleOAuthConfig();
+
+    let googleId = '';
+    let email = '';
+    let emailVerified = false;
+    let displayName = '';
+    let avatarUrl: string | undefined;
+
+    if (dto.accessToken) {
+      const token = dto.accessToken.trim();
+      if (configuredClientId) {
+        const tokenInfoRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
+        );
+        if (!tokenInfoRes.ok) {
+          throw new UnauthorizedException('Invalid or expired Google access token');
+        }
+        const tokenInfo = (await tokenInfoRes.json()) as { aud?: string; azp?: string };
+        const aud = String(tokenInfo.aud ?? tokenInfo.azp ?? '').trim();
+        if (aud && aud !== configuredClientId) {
+          throw new UnauthorizedException('Google token audience mismatch');
+        }
+      }
+
+      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!userInfoRes.ok) {
+        throw new UnauthorizedException('Unable to verify Google account profile');
+      }
+      const profile = (await userInfoRes.json()) as {
+        sub?: string;
+        email?: string;
+        email_verified?: boolean;
+        name?: string;
+        given_name?: string;
+        picture?: string;
+      };
+      googleId = String(profile.sub ?? '').trim();
+      email = String(profile.email ?? '').toLowerCase().trim();
+      emailVerified = Boolean(profile.email_verified);
+      displayName =
+        String(profile.name ?? profile.given_name ?? email.split('@')[0] ?? 'Learner').trim();
+      avatarUrl = profile.picture ? String(profile.picture) : undefined;
+    } else if (dto.idToken) {
+      const idToken = dto.idToken.trim();
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      );
+      if (!verifyRes.ok) {
+        throw new UnauthorizedException('Invalid or expired Google ID credential');
+      }
+      const payload = (await verifyRes.json()) as {
+        sub?: string;
+        aud?: string;
+        email?: string;
+        email_verified?: string | boolean;
+        name?: string;
+        given_name?: string;
+        picture?: string;
+      };
+      if (configuredClientId && payload.aud && payload.aud !== configuredClientId) {
+        throw new UnauthorizedException('Google ID credential audience mismatch');
+      }
+      googleId = String(payload.sub ?? '').trim();
+      email = String(payload.email ?? '').toLowerCase().trim();
+      emailVerified =
+        payload.email_verified === true || String(payload.email_verified) === 'true';
+      displayName =
+        String(payload.name ?? payload.given_name ?? email.split('@')[0] ?? 'Learner').trim();
+      avatarUrl = payload.picture ? String(payload.picture) : undefined;
+    }
+
+    if (!email || !googleId) {
+      throw new UnauthorizedException('Google account did not return a valid email address');
+    }
+    if (!emailVerified) {
+      throw new UnauthorizedException('Your Google email address must be verified');
+    }
+
+    const existing = await this.authRepository.findByEmail(email);
+    if (existing) {
+      if (!existing.isActive) {
+        throw new UnauthorizedException('Account is inactive');
+      }
+      const existingId = existing._id?.toHexString() ?? '';
+      const linked =
+        (existingId
+          ? await this.authRepository.linkGoogleAccount(existingId, googleId, avatarUrl)
+          : null) ?? existing;
+      return {
+        ...this.buildAuthResponse(linked),
+        isNewUser: false,
+      };
+    }
+
+    const randomPasswordHash = this.hashPassword(randomBytes(32).toString('hex'));
+    const created = await this.authRepository.createGoogleUser({
+      email,
+      displayName,
+      passwordHash: randomPasswordHash,
+      googleId,
+      avatarUrl,
+      role: dto.accountType === 'TEACHER' ? Role.TEACHER : Role.STUDENT,
+    });
+
+    return {
+      ...this.buildAuthResponse(created),
+      isNewUser: true,
+    };
   }
 
   async getProfile(userId: string) {
