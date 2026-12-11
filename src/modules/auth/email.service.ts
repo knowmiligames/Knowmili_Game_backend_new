@@ -1,8 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
+import nodemailer from 'nodemailer';
 
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
+
+  private getTransporter() {
+    const fromEmail = process.env.GOOGLE_GMAIL || 'knowmiligames@gmail.com';
+    const password = process.env.GOOGLE_PASSWORD || '';
+    if (!password) return { transporter: null, fromEmail };
+
+    return {
+      transporter: nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: fromEmail, pass: password },
+      }),
+      fromEmail,
+    };
+  }
 
   async sendMarketingEmail(toEmail: string, subject: string, html: string): Promise<boolean> {
     const { transporter, fromEmail } = this.getTransporter();
