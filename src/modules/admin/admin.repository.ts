@@ -7,6 +7,7 @@ import {
 import { randomBytes, scryptSync } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import { MongoService } from '@/infrastructure/mongo/mongo.service';
+import { saveExamJsonToDrivePath } from './exam-json-drive';
 import { EmailService } from '@/modules/auth/email.service';
 import { normalizeSocialPosts, normalizeSocialProfiles } from '@/modules/catalog/marketing';
 import {
@@ -24,11 +25,14 @@ import { DEFAULT_COUNTRIES } from '@/modules/catalog/default-countries';
 import {
   defaultDurationPlans,
   normalizeDurationPlans,
+  normalizeGuiderSchedules,
+  normalizeTimeFreezePlans,
   paceForPlan,
   suggestedMonths,
   type DurationPlan,
 } from '@/modules/catalog/course-duration';
 import { courseTimeView, type CourseTimeDoc } from '@/modules/catalog/course-time';
+import { siteActivityView, type SiteActivityDoc } from '@/modules/catalog/site-activity';
 import type {
   AdminManualUserSubscriptionDto,
   CreateAdminUserDto,
@@ -44,7 +48,11 @@ import type {
   SaveAlphabetPracticeDto,
   SaveCategoryPageDto,
   SaveEconomyConfigDto,
+  SaveExamJsonDrivePathDto,
+  SaveExamJsonFileDto,
   SaveExamLevelDto,
+  SavePublicExamPaperDto,
+  SaveCourseContentDto,
   SaveGameSequenceDto,
   SaveGlobalSubscriptionConfigDto,
   SaveKanjiBankDto,
@@ -396,10 +404,13 @@ export class AdminRepository {
       title: String(d.title ?? ''),
       summary: String(d.summary ?? ''),
       category: String(d.category ?? d.subCategoryTitle ?? d.categoryTitle ?? 'THEORY'),
+      countryCode: String(d.countryCode ?? '').toUpperCase(),
       categoryId: String(d.categoryId ?? ''),
       categoryTitle: String(d.categoryTitle ?? ''),
       subCategoryId: String(d.subCategoryId ?? ''),
       subCategoryTitle: String(d.subCategoryTitle ?? ''),
+      levelNumber: Math.max(0, Math.round(Number(d.levelNumber) || 0)),
+      levelTitle: String(d.levelTitle ?? ''),
       documentHtml: String(d.documentHtml ?? ''),
       blocks: Array.isArray(d.blocks) ? d.blocks : [],
       displayOrder: Number(d.displayOrder ?? idx + 1),
@@ -417,15 +428,22 @@ export class AdminRepository {
     const now = new Date();
     const categoryId = (dto.categoryId ?? '').trim();
     const subCategoryId = (dto.subCategoryId ?? '').trim();
+    const levelNumber = Math.max(0, Math.round(Number(dto.levelNumber) || 0));
+    const levelTitle =
+      (dto.levelTitle ?? '').trim() || (levelNumber > 0 ? `Level ${levelNumber}` : '');
     let categoryTitle = (dto.categoryTitle ?? '').trim();
     let subCategoryTitle = (dto.subCategoryTitle ?? '').trim();
+    let countryCode = (dto.countryCode ?? '').trim().toUpperCase();
 
-    if (categoryId && !categoryTitle && ObjectId.isValid(categoryId)) {
+    if (categoryId && ObjectId.isValid(categoryId)) {
       const catDoc = await db
         .collection('admin_course_categories')
         .findOne({ _id: new ObjectId(categoryId) });
-      if (catDoc?.title) {
+      if (!categoryTitle && catDoc?.title) {
         categoryTitle = String(catDoc.title).trim();
+      }
+      if (!countryCode && catDoc?.countryCode) {
+        countryCode = String(catDoc.countryCode).trim().toUpperCase();
       }
     }
 
@@ -455,10 +473,13 @@ export class AdminRepository {
       title: dto.title.trim(),
       summary: (dto.summary ?? '').trim(),
       category: (dto.category ?? '').trim() || subCategoryTitle || categoryTitle || 'THEORY',
+      countryCode,
       categoryId,
       categoryTitle,
       subCategoryId,
       subCategoryTitle,
+      levelNumber,
+      levelTitle,
       documentHtml: dto.documentHtml ?? '',
       blocks: Array.isArray(dto.blocks) ? dto.blocks : [],
       displayOrder: Math.max(1, Number(dto.displayOrder) || count + 1),
@@ -576,6 +597,273 @@ export class AdminRepository {
     return updated ? { ...updated, id: updated._id.toHexString() } : doc;
   }
 
+  async listPublicExamPapers(
+    examKind?: string,
+    paperType?: string,
+    countryCode?: string,
+    categoryId?: string,
+    subCategoryId?: string,
+  ) {
+    const db = await this.mongo.getDb();
+    const filter: Record<string, string> = {};
+    if (examKind) filter.examKind = examKind;
+    if (paperType) filter.paperType = paperType;
+    if (countryCode) filter.countryCode = countryCode.trim().toUpperCase();
+    if (categoryId) filter.categoryId = categoryId.trim();
+    if (subCategoryId) filter.subCategoryId = subCategoryId.trim();
+    const docs = await db
+      .collection('admin_public_exam_papers')
+      .find(filter)
+      .sort({ paperNumber: 1, updatedAt: -1 })
+      .toArray();
+    return docs.map((doc) => this.mapPublicExamPaper(doc as Record<string, unknown> & { _id?: { toHexString: () => string } }));
+  }
+
+  async savePublicExamPaper(dto: SavePublicExamPaperDto) {
+    const countryCode = dto.countryCode.trim().toUpperCase();
+    const categoryId = dto.categoryId.trim();
+    const subCategoryId = dto.subCategoryId.trim();
+    const paperNumber = Math.max(1, Number(dto.paperNumber) || 1);
+    if (!countryCode) throw new BadRequestException('Country is required.');
+    if (!categoryId) throw new BadRequestException('Course is required.');
+    if (!subCategoryId) throw new BadRequestException('Course sub-category is required.');
+    const title = (dto.title ?? '').trim() || `Paper ${paperNumber}`;
+    const questions = Array.isArray(dto.questions) ? dto.questions : [];
+    if (questions.length === 0) {
+      throw new BadRequestException('Add at least one question before saving this paper.');
+    }
+    for (const [index, question] of questions.entries()) {
+      const prompt = String(question.prompt ?? '').trim();
+      if (!prompt) {
+        throw new BadRequestException(`Question ${index + 1} is required.`);
+      }
+    }
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const filter = {
+      examKind: dto.examKind,
+      paperType: dto.paperType,
+      countryCode,
+      categoryId,
+      subCategoryId,
+      paperNumber,
+    };
+    const doc = {
+      ...filter,
+      categoryTitle: (dto.categoryTitle ?? '').trim(),
+      subCategoryTitle: (dto.subCategoryTitle ?? '').trim(),
+      title,
+      instructions: (dto.instructions ?? '').trim(),
+      durationMinutes: Math.min(300, Math.max(1, Number(dto.durationMinutes) || 30)),
+      passingScore: Math.min(100, Math.max(1, Number(dto.passingScore) || 60)),
+      xpReward: Math.max(1, Number(dto.xpReward) || 15),
+      status: dto.status === 'DRAFT' ? 'DRAFT' : 'PUBLISHED',
+      shuffleQuestions: Boolean(dto.shuffleQuestions),
+      showAnswersAfterSubmit: dto.showAnswersAfterSubmit !== false,
+      questions,
+      updatedAt: now,
+    };
+    const updated = await db
+      .collection('admin_public_exam_papers')
+      .findOneAndUpdate(
+        filter,
+        { $set: doc, $setOnInsert: { createdAt: now } },
+        { upsert: true, returnDocument: 'after' },
+      );
+    await this.recordAudit(
+      'SAVE_PUBLIC_EXAM_PAPER',
+      'PUBLIC_EXAM_PAPER',
+      `${dto.examKind} ${dto.paperType} ${title}`,
+    );
+    return updated
+      ? this.mapPublicExamPaper(updated as Record<string, unknown> & { _id?: { toHexString: () => string } })
+      : { ...doc, id: '', createdAt: now.toISOString() };
+  }
+
+  private mapPublicExamPaper(doc: Record<string, unknown> & { _id?: { toHexString: () => string } }) {
+    const paperNumber = Math.max(1, Number(doc.paperNumber) || 1);
+    return {
+      id: doc._id ? doc._id.toHexString() : '',
+      examKind: String(doc.examKind ?? ''),
+      paperType: String(doc.paperType ?? ''),
+      countryCode: String(doc.countryCode ?? ''),
+      categoryId: String(doc.categoryId ?? ''),
+      categoryTitle: String(doc.categoryTitle ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+      paperNumber,
+      title: String(doc.title ?? `Paper ${paperNumber}`),
+      instructions: String(doc.instructions ?? ''),
+      durationMinutes: Math.min(300, Math.max(1, Number(doc.durationMinutes) || 30)),
+      passingScore: Math.min(100, Math.max(1, Number(doc.passingScore) || 60)),
+      xpReward: Math.max(1, Number(doc.xpReward) || 15),
+      status: String(doc.status ?? 'PUBLISHED') === 'DRAFT' ? 'DRAFT' : 'PUBLISHED',
+      shuffleQuestions: Boolean(doc.shuffleQuestions),
+      showAnswersAfterSubmit: doc.showAnswersAfterSubmit !== false,
+      questions: Array.isArray(doc.questions) ? doc.questions : [],
+      createdAt: doc.createdAt ? new Date(doc.createdAt as string | Date).toISOString() : '',
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async getCourseContent(countryCode?: string, categoryId?: string, subCategoryId?: string) {
+    const db = await this.mongo.getDb();
+    const filter: Record<string, string> = {};
+    if (countryCode) filter.countryCode = countryCode.trim().toUpperCase();
+    if (categoryId) filter.categoryId = categoryId.trim();
+    if (subCategoryId) filter.subCategoryId = subCategoryId.trim();
+    if (!filter.countryCode || !filter.categoryId || !filter.subCategoryId) {
+      const docs = await db.collection('admin_course_contents').find(filter).sort({ updatedAt: -1 }).toArray();
+      return docs.map((doc) => this.mapCourseContent(doc as Record<string, unknown> & { _id?: { toHexString: () => string } }));
+    }
+    const doc = await db.collection('admin_course_contents').findOne(filter);
+    return doc
+      ? this.mapCourseContent(doc as Record<string, unknown> & { _id?: { toHexString: () => string } })
+      : {
+          id: '',
+          countryCode: filter.countryCode,
+          categoryId: filter.categoryId,
+          categoryTitle: '',
+          subCategoryId: filter.subCategoryId,
+          subCategoryTitle: '',
+          title: '',
+          introduction: '',
+          status: 'PUBLISHED',
+          sections: [],
+          createdAt: '',
+          updatedAt: '',
+        };
+  }
+
+  async saveCourseContent(dto: SaveCourseContentDto) {
+    const countryCode = dto.countryCode.trim().toUpperCase();
+    const categoryId = dto.categoryId.trim();
+    const subCategoryId = dto.subCategoryId.trim();
+    if (!countryCode) throw new BadRequestException('Country is required.');
+    if (!categoryId) throw new BadRequestException('Course is required.');
+    if (!subCategoryId) throw new BadRequestException('Course sub-category is required.');
+    const sections = Array.isArray(dto.sections) ? dto.sections : [];
+    if (sections.length === 0) {
+      throw new BadRequestException('Add at least one course content section.');
+    }
+    for (const [index, section] of sections.entries()) {
+      const title = String(section.title ?? '').trim();
+      const content = String(section.content ?? '').trim();
+      if (!title) throw new BadRequestException(`Section ${index + 1} needs a title.`);
+      if (!content) throw new BadRequestException(`Section ${index + 1} needs content.`);
+    }
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const filter = { countryCode, categoryId, subCategoryId };
+    const doc = {
+      ...filter,
+      categoryTitle: (dto.categoryTitle ?? '').trim(),
+      subCategoryTitle: (dto.subCategoryTitle ?? '').trim(),
+      title: (dto.title ?? '').trim() || (dto.subCategoryTitle ?? '').trim() || 'Course Content',
+      introduction: (dto.introduction ?? '').trim(),
+      status: dto.status === 'DRAFT' ? 'DRAFT' : 'PUBLISHED',
+      sections,
+      updatedAt: now,
+    };
+    const updated = await db.collection('admin_course_contents').findOneAndUpdate(
+      filter,
+      { $set: doc, $setOnInsert: { createdAt: now } },
+      { upsert: true, returnDocument: 'after' },
+    );
+    await this.recordAudit(
+      'SAVE_COURSE_CONTENT',
+      'COURSE_CONTENT',
+      `${doc.subCategoryTitle || subCategoryId}`,
+    );
+    return updated
+      ? this.mapCourseContent(updated as Record<string, unknown> & { _id?: { toHexString: () => string } })
+      : { ...doc, id: '', createdAt: now.toISOString() };
+  }
+
+  async deleteCourseContent(id: string) {
+    if (!ObjectId.isValid(id)) throw new NotFoundException(`Course content "${id}" not found`);
+    const db = await this.mongo.getDb();
+    const res = await db.collection('admin_course_contents').deleteOne({ _id: new ObjectId(id) });
+    if (res.deletedCount === 0) {
+      throw new NotFoundException(`Course content "${id}" not found`);
+    }
+    await this.recordAudit('DELETE_COURSE_CONTENT', 'COURSE_CONTENT', id);
+    return { deleted: true, id };
+  }
+
+  private mapCourseContent(doc: Record<string, unknown> & { _id?: { toHexString: () => string } }) {
+    return {
+      id: doc._id ? doc._id.toHexString() : '',
+      countryCode: String(doc.countryCode ?? ''),
+      categoryId: String(doc.categoryId ?? ''),
+      categoryTitle: String(doc.categoryTitle ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+      title: String(doc.title ?? ''),
+      introduction: String(doc.introduction ?? ''),
+      status: String(doc.status ?? 'PUBLISHED') === 'DRAFT' ? 'DRAFT' : 'PUBLISHED',
+      sections: Array.isArray(doc.sections) ? doc.sections : [],
+      createdAt: doc.createdAt ? new Date(doc.createdAt as string | Date).toISOString() : '',
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async getCourseContentJsonDrivePath() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_course_content_import_settings').findOne({ key: 'JSON_DRIVE' });
+    return {
+      drivePath: String(doc?.drivePath ?? '').trim(),
+      updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async saveCourseContentJsonDrivePath(dto: SaveExamJsonDrivePathDto) {
+    const drivePath = dto.drivePath.trim();
+    if (drivePath.length < 3) {
+      throw new BadRequestException('Google Drive path is required.');
+    }
+    const db = await this.mongo.getDb();
+    const updatedAt = new Date();
+    await db.collection('admin_course_content_import_settings').updateOne(
+      { key: 'JSON_DRIVE' },
+      { $set: { key: 'JSON_DRIVE', drivePath, updatedAt } },
+      { upsert: true },
+    );
+    await this.recordAudit('SAVE_COURSE_CONTENT_JSON_DRIVE_PATH', 'COURSE_CONTENT_JSON', drivePath);
+    return { drivePath, updatedAt: updatedAt.toISOString() };
+  }
+
+  async saveCourseContentJsonFile(dto: SaveExamJsonFileDto) {
+    const current = await this.getCourseContentJsonDrivePath();
+    const drivePath = String(dto.drivePath ?? current.drivePath).trim();
+    if (drivePath.length < 3) {
+      throw new BadRequestException('Google Drive path is required.');
+    }
+    if (dto.drivePath?.trim() && dto.drivePath.trim() !== current.drivePath) {
+      await this.saveCourseContentJsonDrivePath({ drivePath });
+    } else if (!current.drivePath) {
+      await this.saveCourseContentJsonDrivePath({ drivePath });
+    }
+    const saved = await saveExamJsonToDrivePath(drivePath, dto.fileName, dto.jsonText);
+    await this.recordAudit(
+      'SAVE_COURSE_CONTENT_JSON_FILE',
+      'COURSE_CONTENT_JSON',
+      `${saved.fileName} -> ${saved.savedTo}`,
+    );
+    return saved;
+  }
+
+  async deletePublicExamPaper(id: string) {
+    if (!ObjectId.isValid(id)) throw new NotFoundException(`Public exam paper "${id}" not found`);
+    const db = await this.mongo.getDb();
+    const res = await db.collection('admin_public_exam_papers').deleteOne({ _id: new ObjectId(id) });
+    if (res.deletedCount === 0) {
+      throw new NotFoundException(`Public exam paper "${id}" not found`);
+    }
+    await this.recordAudit('DELETE_PUBLIC_EXAM_PAPER', 'PUBLIC_EXAM_PAPER', id);
+    return { deleted: true, id };
+  }
+
   async deleteExamLevel(id: string) {
     const db = await this.mongo.getDb();
     const res = await db.collection('admin_exam_levels').deleteOne({ _id: new ObjectId(id) });
@@ -584,6 +872,47 @@ export class AdminRepository {
     }
     await this.recordAudit('DELETE_EXAM_LEVEL', 'EXAM_LEVEL', id);
     return { deleted: true, id };
+  }
+
+  async getExamJsonDrivePath() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_exam_import_settings').findOne({ key: 'JSON_DRIVE' });
+    return {
+      drivePath: String(doc?.drivePath ?? '').trim(),
+      updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async saveExamJsonDrivePath(dto: SaveExamJsonDrivePathDto) {
+    const drivePath = dto.drivePath.trim();
+    if (drivePath.length < 3) {
+      throw new BadRequestException('Google Drive path is required.');
+    }
+    const db = await this.mongo.getDb();
+    const updatedAt = new Date();
+    await db.collection('admin_exam_import_settings').updateOne(
+      { key: 'JSON_DRIVE' },
+      { $set: { key: 'JSON_DRIVE', drivePath, updatedAt } },
+      { upsert: true },
+    );
+    await this.recordAudit('SAVE_EXAM_JSON_DRIVE_PATH', 'EXAM_JSON', drivePath);
+    return { drivePath, updatedAt: updatedAt.toISOString() };
+  }
+
+  async saveExamJsonFile(dto: SaveExamJsonFileDto) {
+    const current = await this.getExamJsonDrivePath();
+    const drivePath = String(dto.drivePath ?? current.drivePath).trim();
+    if (drivePath.length < 3) {
+      throw new BadRequestException('Google Drive path is required.');
+    }
+    if (dto.drivePath?.trim() && dto.drivePath.trim() !== current.drivePath) {
+      await this.saveExamJsonDrivePath({ drivePath });
+    } else if (!current.drivePath) {
+      await this.saveExamJsonDrivePath({ drivePath });
+    }
+    const saved = await saveExamJsonToDrivePath(drivePath, dto.fileName, dto.jsonText);
+    await this.recordAudit('SAVE_EXAM_JSON_FILE', 'EXAM_JSON', `${saved.fileName} -> ${saved.savedTo}`);
+    return saved;
   }
 
   async saveQuestionTheory(dto: SaveQuestionTheoryDto) {
@@ -661,8 +990,30 @@ export class AdminRepository {
         xp: Math.max(5, Number(n.xp) || 15),
         nodeColor: String(n.nodeColor || fallbackColor || '#58CC02'),
         offsetPx: Number.isFinite(Number(n.offsetPx)) ? Number(n.offsetPx) : 0,
+        skipNode: this.normalizeSkipNode(n.skipNode, fallbackColor),
       };
     });
+  }
+
+  private normalizeSkipNode(raw: unknown, fallbackColor: string) {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const skip = raw as Record<string, unknown>;
+    const paperId = String(skip.paperId ?? '').trim();
+    if (!paperId) return undefined;
+    return {
+      id: String(skip.id ?? `skip-${paperId}`),
+      title: String(skip.title ?? 'Skip exam').trim() || 'Skip exam',
+      paperId,
+      paperTitle: String(skip.paperTitle ?? '').trim(),
+      examKind: skip.examKind ? String(skip.examKind) : undefined,
+      paperType: skip.paperType ? String(skip.paperType) : undefined,
+      passingScore: Math.min(100, Math.max(1, Number(skip.passingScore) || 60)),
+      durationMinutes: Math.min(300, Math.max(1, Number(skip.durationMinutes) || 30)),
+      xp: Math.max(5, Number(skip.xp) || 15),
+      nodeColor: String(skip.nodeColor || fallbackColor || '#F59E0B'),
+      nodeIcon: skip.nodeIcon ? String(skip.nodeIcon) : 'target',
+      offsetPx: Number.isFinite(Number(skip.offsetPx)) ? Number(skip.offsetPx) : 72,
+    };
   }
 
   async listLearningPaths() {
@@ -3868,13 +4219,14 @@ export class AdminRepository {
     const db = await this.mongo.getDb();
     const user = await db.collection('users').findOne({ _id: new ObjectId(userId) });
     if (!user) throw new NotFoundException('Student not found.');
-    const [wallet, courses, times, payments, alphabet, reading] = await Promise.all([
+    const [wallet, courses, times, payments, alphabet, reading, siteActivity] = await Promise.all([
       db.collection('user_economy_wallets').findOne({ userId }),
       db.collection('user_started_courses').find({ userId }).toArray(),
       db.collection('user_course_time').find({ userId }).toArray(),
       db.collection('checkout_payments').find({ userId }).sort({ createdAt: -1 }).limit(12).toArray(),
       db.collection('user_alphabet_progress').find({ userId }).toArray(),
       db.collection('user_reading_progress').find({ userId }).toArray(),
+      db.collection('user_site_activity').findOne({ userId }),
     ]);
     const now = new Date();
     const todayKey = now.toISOString().slice(0, 10);
@@ -3943,6 +4295,7 @@ export class AdminRepository {
         readingSessions: reading.length,
         readingXp: reading.reduce((sum, row) => sum + Number(row.xpEarned ?? 0), 0),
       },
+      siteActivity: siteActivityView((siteActivity ?? { userId }) as SiteActivityDoc, now, todayKey),
     };
   }
 
@@ -4079,6 +4432,8 @@ export class AdminRepository {
             studyDaysPerWeek,
           ),
           plans,
+          timeFreezePlans: normalizeTimeFreezePlans(doc?.timeFreezePlans),
+          guiderSchedules: normalizeGuiderSchedules(doc?.guiderSchedules),
         };
       }),
     };
@@ -4090,7 +4445,16 @@ export class AdminRepository {
     if (!subCategoryId) {
       throw new BadRequestException('Choose a course.');
     }
+    const existing = await db.collection('admin_course_durations').findOne({ subCategoryId });
     const plans: DurationPlan[] = normalizeDurationPlans(dto.plans);
+    const timeFreezePlans =
+      dto.timeFreezePlans === undefined
+        ? normalizeTimeFreezePlans(existing?.timeFreezePlans)
+        : normalizeTimeFreezePlans(dto.timeFreezePlans);
+    const guiderSchedules =
+      dto.guiderSchedules === undefined
+        ? normalizeGuiderSchedules(existing?.guiderSchedules)
+        : normalizeGuiderSchedules(dto.guiderSchedules);
     const now = new Date();
     const doc = {
       subCategoryId,
@@ -4098,6 +4462,8 @@ export class AdminRepository {
       minutesPerStudyDay: Math.max(1, Math.round(dto.minutesPerStudyDay)),
       studyDaysPerWeek: Math.max(1, Math.min(7, Math.round(dto.studyDaysPerWeek))),
       plans,
+      timeFreezePlans,
+      guiderSchedules,
       updatedAt: now,
     };
     await db.collection('admin_course_durations').updateOne(

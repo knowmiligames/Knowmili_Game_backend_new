@@ -17,7 +17,11 @@ import {
   SaveAlphabetPracticeDto,
   SaveCategoryPageDto,
   SaveEconomyConfigDto,
+  SaveExamJsonDrivePathDto,
+  SaveExamJsonFileDto,
   SaveExamLevelDto,
+  SavePublicExamPaperDto,
+  SaveCourseContentDto,
   SaveGameSequenceDto,
   ApplySubscriptionBenefitsDto,
   SaveGlobalSubscriptionConfigDto,
@@ -37,6 +41,7 @@ import {
   SaveSocialConfigDto,
   SendEmailCampaignDto,
   RemoveSystemUserDto,
+  SaveExploreMenuItemDto,
   SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
@@ -256,10 +261,131 @@ export class AdminController {
   }
 
   @Public()
+  @Get('public-exam-papers')
+  @ApiOperation({ summary: 'List public exam papers by exam kind and paper type' })
+  listPublicExamPapers(
+    @Query('examKind') examKind?: string,
+    @Query('paperType') paperType?: string,
+    @Query('countryCode') countryCode?: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('subCategoryId') subCategoryId?: string,
+  ) {
+    return this.adminService.listPublicExamPapers(
+      examKind,
+      paperType,
+      countryCode,
+      categoryId,
+      subCategoryId,
+    );
+  }
+
+  @Public()
+  @Post('public-exam-papers')
+  @ApiOperation({ summary: 'Add a public exam paper under one exam kind and paper type' })
+  savePublicExamPaper(@Body() dto: SavePublicExamPaperDto) {
+    return this.adminService.savePublicExamPaper(dto);
+  }
+
+  @Public()
+  @Delete('public-exam-papers/:id')
+  @ApiOperation({ summary: 'Delete a public exam paper' })
+  deletePublicExamPaper(@Param('id') id: string) {
+    return this.adminService.deletePublicExamPaper(id);
+  }
+
+  @Public()
+  @Get('explore-menu')
+  @ApiOperation({ summary: 'List every Explore menu item for admin editing' })
+  listExploreMenu() {
+    return this.adminService.listExploreMenu();
+  }
+
+  @Public()
+  @Put('explore-menu')
+  @ApiOperation({ summary: 'Create or update one Explore menu item, path, and page filter' })
+  saveExploreMenuItem(@Body() dto: SaveExploreMenuItemDto) {
+    return this.adminService.saveExploreMenuItem(dto);
+  }
+
+  @Public()
+  @Delete('explore-menu/:id')
+  @ApiOperation({ summary: 'Delete an Explore menu item and its child items' })
+  deleteExploreMenuItem(@Param('id') id: string) {
+    return this.adminService.deleteExploreMenuItem(id);
+  }
+
+  @Public()
+  @Get('course-contents')
+  @ApiOperation({ summary: 'Load course content for a country, course, and sub-category' })
+  getCourseContent(
+    @Query('countryCode') countryCode?: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('subCategoryId') subCategoryId?: string,
+  ) {
+    return this.adminService.getCourseContent(countryCode, categoryId, subCategoryId);
+  }
+
+  @Public()
+  @Put('course-contents')
+  @ApiOperation({ summary: 'Save the full course content book for one sub-category' })
+  saveCourseContent(@Body() dto: SaveCourseContentDto) {
+    return this.adminService.saveCourseContent(dto);
+  }
+
+  @Public()
+  @Delete('course-contents/:id')
+  @ApiOperation({ summary: 'Delete saved course content' })
+  deleteCourseContent(@Param('id') id: string) {
+    return this.adminService.deleteCourseContent(id);
+  }
+
+  @Public()
+  @Get('course-content-json-drive')
+  @ApiOperation({ summary: 'Read the saved Google Drive path for course content JSON files' })
+  getCourseContentJsonDrivePath() {
+    return this.adminService.getCourseContentJsonDrivePath();
+  }
+
+  @Public()
+  @Put('course-content-json-drive')
+  @ApiOperation({ summary: 'Save or change the Google Drive path for course content JSON files' })
+  saveCourseContentJsonDrivePath(@Body() dto: SaveExamJsonDrivePathDto) {
+    return this.adminService.saveCourseContentJsonDrivePath(dto);
+  }
+
+  @Public()
+  @Post('course-content-json-drive/save-file')
+  @ApiOperation({ summary: 'Save a course content JSON file to the configured Google Drive path' })
+  saveCourseContentJsonFile(@Body() dto: SaveExamJsonFileDto) {
+    return this.adminService.saveCourseContentJsonFile(dto);
+  }
+
+  @Public()
   @Put('exam-levels/question-theory')
   @ApiOperation({ summary: 'Save rich theory document (paragraphs, tables) for an exam question' })
   saveQuestionTheory(@Body() dto: SaveQuestionTheoryDto) {
     return this.adminService.saveQuestionTheory(dto);
+  }
+
+  @Public()
+  @Get('exam-json-drive')
+  @ApiOperation({ summary: 'Read the saved Google Drive path for exam JSON files' })
+  getExamJsonDrivePath() {
+    return this.adminService.getExamJsonDrivePath();
+  }
+
+  @Public()
+  @Put('exam-json-drive')
+  @ApiOperation({ summary: 'Save or change the Google Drive path for exam JSON files' })
+  saveExamJsonDrivePath(@Body() dto: SaveExamJsonDrivePathDto) {
+    return this.adminService.saveExamJsonDrivePath(dto);
+  }
+
+  @Public()
+  @Post('exam-json-drive/save-file')
+  @ApiOperation({ summary: 'Save an exam JSON file to the configured Google Drive path' })
+  saveExamJsonFile(@Body() dto: SaveExamJsonFileDto) {
+    return this.adminService.saveExamJsonFile(dto);
   }
 
   @Public()

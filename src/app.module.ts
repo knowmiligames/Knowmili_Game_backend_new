@@ -4,6 +4,8 @@ import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { validateEnv, type EnvConfig } from '@/config/env.schema';
 import { HttpExceptionFilter } from '@/common/filters/http-exception.filter';
+import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
+import { RolesGuard } from '@/common/guards/roles.guard';
 import { MongoModule } from '@/infrastructure/mongo/mongo.module';
 import { RedisModule } from '@/infrastructure/redis/redis.module';
 import { QueueModule } from '@/infrastructure/queue/queue.module';
@@ -18,6 +20,7 @@ import { AttemptsModule } from '@/modules/attempts/attempts.module';
 import { ProgressModule } from '@/modules/progress/progress.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { AdminModule } from '@/modules/admin/admin.module';
+import { TeacherEcosystemModule } from '@/modules/teacher-ecosystem/teacher-ecosystem.module';
 import { SeedService } from './seed.service';
 
 @Module({
@@ -49,8 +52,10 @@ import { SeedService } from './seed.service';
     ProgressModule,
     MediaModule,
     AdminModule,
+    TeacherEcosystemModule,
   ],
-  providers: [SeedService,
+  providers: [
+    SeedService,
     {
       provide: APP_FILTER,
       useClass: HttpExceptionFilter,
@@ -58,6 +63,14 @@ import { SeedService } from './seed.service';
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
     },
   ],
 })

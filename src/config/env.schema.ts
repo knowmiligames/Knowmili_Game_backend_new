@@ -33,6 +33,14 @@ export const envSchema = z.object({
   GOOGLE_GMAIL: z.string().email().optional(),
   GOOGLE_PASSWORD: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
+
+  PAYMENT_WEBHOOK_SECRET: z
+    .string()
+    .min(16)
+    .default('knowmili-sandbox-webhook-signing-secret-2026'),
+  MARKETPLACE_DEFAULT_COMMISSION_PERCENT: z.coerce.number().min(0).max(80).default(20),
+  AI_PROVIDER_API_KEY: z.string().optional(),
+  AI_PROVIDER_MODEL: z.string().default('gemini-2.5-flash'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

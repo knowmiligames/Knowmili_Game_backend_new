@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { CatalogService } from '@/modules/catalog/catalog.service';
 import { AdminRepository, type AdminOverviewStats } from './admin.repository';
 import type {
   AdminManualUserSubscriptionDto,
@@ -15,7 +16,11 @@ import type {
   SaveAlphabetPracticeDto,
   SaveCategoryPageDto,
   SaveEconomyConfigDto,
+  SaveExamJsonDrivePathDto,
+  SaveExamJsonFileDto,
   SaveExamLevelDto,
+  SavePublicExamPaperDto,
+  SaveCourseContentDto,
   SaveGameSequenceDto,
   ApplySubscriptionBenefitsDto,
   SaveGlobalSubscriptionConfigDto,
@@ -30,6 +35,7 @@ import type {
   SaveRolePolicyDto,
   SaveVocabularyBankDto,
   SaveCourseDurationDto,
+  SaveExploreMenuItemDto,
   SaveWrongAnswerConfigDto,
   UpdateAdminUserDto,
   UpdateCountryDto,
@@ -41,7 +47,22 @@ import type {
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly adminRepository: AdminRepository) {}
+  constructor(
+    private readonly adminRepository: AdminRepository,
+    private readonly catalogService: CatalogService,
+  ) {}
+
+  listExploreMenu() {
+    return this.catalogService.listExploreMenu(false);
+  }
+
+  saveExploreMenuItem(dto: SaveExploreMenuItemDto) {
+    return this.catalogService.saveExploreMenuItem(dto);
+  }
+
+  deleteExploreMenuItem(id: string) {
+    return this.catalogService.deleteExploreMenuItem(id);
+  }
 
   listCourseDurations() {
     return this.adminRepository.listCourseDurations();
@@ -159,8 +180,68 @@ export class AdminService {
     return this.adminRepository.deleteExamLevel(id);
   }
 
+  listPublicExamPapers(
+    examKind?: string,
+    paperType?: string,
+    countryCode?: string,
+    categoryId?: string,
+    subCategoryId?: string,
+  ) {
+    return this.adminRepository.listPublicExamPapers(
+      examKind,
+      paperType,
+      countryCode,
+      categoryId,
+      subCategoryId,
+    );
+  }
+
+  savePublicExamPaper(dto: SavePublicExamPaperDto) {
+    return this.adminRepository.savePublicExamPaper(dto);
+  }
+
+  deletePublicExamPaper(id: string) {
+    return this.adminRepository.deletePublicExamPaper(id);
+  }
+
+  getCourseContent(countryCode?: string, categoryId?: string, subCategoryId?: string) {
+    return this.adminRepository.getCourseContent(countryCode, categoryId, subCategoryId);
+  }
+
+  saveCourseContent(dto: SaveCourseContentDto) {
+    return this.adminRepository.saveCourseContent(dto);
+  }
+
+  deleteCourseContent(id: string) {
+    return this.adminRepository.deleteCourseContent(id);
+  }
+
+  getCourseContentJsonDrivePath() {
+    return this.adminRepository.getCourseContentJsonDrivePath();
+  }
+
+  saveCourseContentJsonDrivePath(dto: SaveExamJsonDrivePathDto) {
+    return this.adminRepository.saveCourseContentJsonDrivePath(dto);
+  }
+
+  saveCourseContentJsonFile(dto: SaveExamJsonFileDto) {
+    return this.adminRepository.saveCourseContentJsonFile(dto);
+  }
+
   saveQuestionTheory(dto: SaveQuestionTheoryDto) {
     return this.adminRepository.saveQuestionTheory(dto);
+  }
+
+  getExamJsonDrivePath() {
+    return this.adminRepository.getExamJsonDrivePath();
+  }
+
+  saveExamJsonDrivePath(dto: SaveExamJsonDrivePathDto) {
+    return this.adminRepository.saveExamJsonDrivePath(dto);
+  }
+
+  saveExamJsonFile(dto: SaveExamJsonFileDto) {
+    return this.adminRepository.saveExamJsonFile(dto);
   }
 
   listLearningPaths() {

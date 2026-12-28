@@ -102,7 +102,14 @@ export class AuthRepository {
     };
 
     const result = await db.collection<UserDocument>('users').insertOne(doc);
-    await this.initializeStarterSubscriptionWallet(result.insertedId.toHexString(), now);
+    const userId = result.insertedId.toHexString();
+    await this.initializeStarterSubscriptionWallet(userId, now);
+    if (doc.role === Role.TEACHER) {
+      await this.ensureStarterTeacherProfile(userId, {
+        displayName: doc.displayName,
+        email: doc.email,
+      });
+    }
     return { ...doc, _id: result.insertedId };
   }
 
@@ -190,6 +197,7 @@ export class AuthRepository {
     googleId: string;
     avatarUrl?: string;
     role: Role;
+    locale?: string;
   }): Promise<UserDocument> {
     const db = await this.mongo.getDb();
     const now = new Date();
@@ -199,7 +207,7 @@ export class AuthRepository {
       displayName: input.displayName.trim() || 'Learner',
       role: input.role,
       targetTrack: 'JLPT_N5',
-      locale: 'en',
+      locale: input.locale?.trim() || 'en',
       isActive: true,
       emailVerified: true,
       googleId: input.googleId,
@@ -210,8 +218,108 @@ export class AuthRepository {
     };
 
     const result = await db.collection<UserDocument>('users').insertOne(doc);
-    await this.initializeStarterSubscriptionWallet(result.insertedId.toHexString(), now);
+    const userId = result.insertedId.toHexString();
+    await this.initializeStarterSubscriptionWallet(userId, now);
+    if (input.role === Role.TEACHER) {
+      await this.ensureStarterTeacherProfile(userId, {
+        displayName: doc.displayName,
+        email: doc.email,
+        avatarUrl: doc.avatarUrl,
+      });
+    }
     return { ...doc, _id: result.insertedId };
+  }
+
+  async ensureStarterWallet(userId: string): Promise<void> {
+    await this.initializeStarterSubscriptionWallet(userId, new Date());
+  }
+
+  async ensureStarterTeacherProfile(
+    teacherId: string,
+    seed: { displayName: string; email: string; avatarUrl?: string },
+  ): Promise<void> {
+    if (!teacherId) return;
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    await db.collection('teacherProfiles').updateOne(
+      { userId: teacherId },
+      {
+        $setOnInsert: {
+          userId: teacherId,
+          fullName: seed.displayName.trim() || 'Teacher',
+          avatarUrl: seed.avatarUrl ?? '',
+          country: 'Japan',
+          timezone: 'Asia/Tokyo',
+          languages: ['Japanese', 'English'],
+          teachingLanguages: ['Japanese', 'English'],
+          contactEmail: seed.email.toLowerCase().trim(),
+          phone: '',
+          professionalTitle: '',
+          bio: '',
+          yearsOfExperience: 0,
+          qualifications: [],
+          certificates: [],
+          introVideoUrl: '',
+          teachingMethods: [],
+          faqs: [],
+          supportedCourses: [],
+          maxActiveStudents: 15,
+          defaultSessionMinutes: 60,
+          acceptingNewStudents: true,
+          onlineStatus: 'ONLINE',
+          onboardingStep: 1,
+          onboardingCompleted: false,
+          isVerified: false,
+          verificationStatus: 'NOT_SUBMITTED',
+          payoutMethod: 'STRIPE_CONNECT_SANDBOX',
+          payoutCurrency: 'JPY',
+          accountHolderName: '',
+          bankName: '',
+          maskedAccountLast4: '',
+          payoutVerified: false,
+          ratingAverage: 0,
+          ratingCount: 0,
+          teachingQualityAvg: 0,
+          communicationAvg: 0,
+          organizationAvg: 0,
+          activeStudentsCount: 0,
+          completedStudentsCount: 0,
+          notificationPreferences: {
+            inApp: true,
+            email: true,
+            hireRequests: true,
+            classReminders: true,
+            assignmentSubmissions: true,
+            messages: true,
+            payoutUpdates: true,
+          },
+          privacySettings: {
+            showAvailabilityPublicly: true,
+            allowDirectComparison: true,
+            showCompletedStudentCount: true,
+          },
+          isDeactivated: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  async hasCompletedTeacherSubjectSetup(teacherId: string): Promise<boolean> {
+    if (!teacherId) return false;
+    const db = await this.mongo.getDb();
+    const profile = await db.collection('teacherProfiles').findOne({ userId: teacherId });
+    if (!profile) return false;
+    const hasCourses =
+      Array.isArray(profile.supportedCourses) && profile.supportedCourses.length > 0;
+    return Boolean(
+      hasCourses ||
+        profile.subjectSetupCompletedAt ||
+        profile.subjectSetupSkipped === true ||
+        profile.onboardingCompleted === true,
+    );
   }
 
   private async initializeStarterSubscriptionWallet(userId: string, now: Date): Promise<void> {
@@ -269,6 +377,7 @@ export class AuthRepository {
     id: string,
     googleId: string,
     avatarUrl?: string,
+    nextRole?: Role,
   ): Promise<UserDocument | null> {
     if (!ObjectId.isValid(id)) return null;
     const db = await this.mongo.getDb();
@@ -282,6 +391,7 @@ export class AuthRepository {
           verificationCodeExpiresAt: null,
           otpAttempts: 0,
           ...(avatarUrl ? { avatarUrl } : {}),
+          ...(nextRole ? { role: nextRole } : {}),
           updatedAt: new Date(),
         },
       },
@@ -310,5 +420,101 @@ export class AuthRepository {
       { upsert: true },
     );
     return clean;
+  }
+
+  async createSession(input: {
+    userId: string;
+    tokenHash: string;
+    userAgent?: string;
+    ipAddress?: string;
+    expiresAt: Date;
+  }): Promise<string> {
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const res = await db.collection('userSessions').insertOne({
+      userId: input.userId,
+      tokenHash: input.tokenHash,
+      userAgent: input.userAgent ?? 'Web Browser',
+      ipAddress: input.ipAddress ?? '',
+      expiresAt: input.expiresAt,
+      lastActiveAt: now,
+      revokedAt: null,
+      createdAt: now,
+    });
+    return res.insertedId.toHexString();
+  }
+
+  async findValidSession(sessionId: string, tokenHash: string) {
+    if (!ObjectId.isValid(sessionId)) return null;
+    const db = await this.mongo.getDb();
+    return db.collection('userSessions').findOne({
+      _id: new ObjectId(sessionId),
+      tokenHash,
+      revokedAt: null,
+      expiresAt: { $gt: new Date() },
+    });
+  }
+
+  async rotateSessionToken(sessionId: string, newTokenHash: string, expiresAt: Date): Promise<void> {
+    if (!ObjectId.isValid(sessionId)) return;
+    const db = await this.mongo.getDb();
+    await db.collection('userSessions').updateOne(
+      { _id: new ObjectId(sessionId) },
+      { $set: { tokenHash: newTokenHash, lastActiveAt: new Date(), expiresAt } },
+    );
+  }
+
+  async listActiveSessions(userId: string) {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('userSessions')
+      .find({ userId, revokedAt: null, expiresAt: { $gt: new Date() } })
+      .sort({ lastActiveAt: -1 })
+      .limit(20)
+      .toArray();
+    return docs.map((d) => ({
+      id: d._id.toHexString(),
+      userAgent: String(d.userAgent ?? 'Web Browser'),
+      ipAddress: String(d.ipAddress ?? ''),
+      lastActiveAt: d.lastActiveAt instanceof Date ? d.lastActiveAt.toISOString() : new Date().toISOString(),
+      expiresAt: d.expiresAt instanceof Date ? d.expiresAt.toISOString() : new Date().toISOString(),
+      createdAt: d.createdAt instanceof Date ? d.createdAt.toISOString() : new Date().toISOString(),
+    }));
+  }
+
+  async revokeSession(userId: string, sessionId: string): Promise<boolean> {
+    if (!ObjectId.isValid(sessionId)) return false;
+    const db = await this.mongo.getDb();
+    const res = await db.collection('userSessions').updateOne(
+      { _id: new ObjectId(sessionId), userId },
+      { $set: { revokedAt: new Date() } },
+    );
+    return res.modifiedCount > 0;
+  }
+
+  async revokeAllSessions(userId: string): Promise<void> {
+    const db = await this.mongo.getDb();
+    await db.collection('userSessions').updateMany(
+      { userId, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
+  }
+
+  async deactivateUser(userId: string, reason?: string): Promise<boolean> {
+    if (!ObjectId.isValid(userId)) return false;
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const res = await db.collection<UserDocument>('users').updateOne(
+      { _id: new ObjectId(userId) },
+      {
+        $set: {
+          isActive: false,
+          updatedAt: now,
+          ...(reason ? { deactivationReason: reason } : {}),
+        } as Record<string, unknown>,
+      },
+    );
+    await this.revokeAllSessions(userId);
+    return res.matchedCount > 0;
   }
 }

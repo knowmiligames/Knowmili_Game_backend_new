@@ -43,7 +43,10 @@ export class AuthService {
     }
   }
 
-  async register(dto: RegisterDto): Promise<AuthResponseDto> {
+  async register(
+    dto: RegisterDto,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ): Promise<AuthResponseDto> {
     const settings = await this.loadPlatformSettings();
     if (!settings.allowRegistration) {
       throw new ForbiddenException('New registrations are closed.');
@@ -68,7 +71,7 @@ export class AuthService {
     await this.authRepository.setVerificationCode(created.email, this.hashOtp(code), expiresAt);
     await this.emailService.sendVerificationCode(created.email, created.displayName, code);
 
-    return this.buildAuthResponse(created);
+    return await this.buildAuthResponse(created, meta);
   }
 
   async verifyEmail(email: string, code: string) {
@@ -168,7 +171,10 @@ export class AuthService {
     return timingSafeEqual(candidate, expected);
   }
 
-  async login(dto: LoginDto): Promise<AuthResponseDto> {
+  async login(
+    dto: LoginDto,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ): Promise<AuthResponseDto> {
     const user = await this.authRepository.findByEmail(dto.email);
     if (!user || !this.verifyPassword(dto.password, user.passwordHash)) {
       throw new UnauthorizedException('Invalid email or password');
@@ -196,24 +202,49 @@ export class AuthService {
       });
     }
 
-    return this.buildAuthResponse(user);
+    return await this.buildAuthResponse(user, meta);
+  }
+
+  private sanitizeGoogleClientId(raw: string | undefined | null): string {
+    return String(raw ?? '')
+      .trim()
+      .replace(/^['"]+|['"]+$/g, '')
+      .trim();
+  }
+
+  private isValidGoogleClientId(value: string): boolean {
+    return (
+      value.length > '.apps.googleusercontent.com'.length &&
+      value.endsWith('.apps.googleusercontent.com') &&
+      !/\s/.test(value)
+    );
   }
 
   async getGoogleOAuthConfig() {
-    const envClientId = (
-      this.configService.get('GOOGLE_CLIENT_ID', { infer: true }) || ''
-    ).trim();
-    const storedClientId = await this.authRepository.getStoredGoogleClientId();
-    const clientId = envClientId || storedClientId;
+    const rawEnv = this.sanitizeGoogleClientId(
+      this.configService.get('GOOGLE_CLIENT_ID', { infer: true }),
+    );
+    const envClientId = this.isValidGoogleClientId(rawEnv) ? rawEnv : '';
+    const rawStored =
+      typeof this.authRepository.getStoredGoogleClientId === 'function'
+        ? this.sanitizeGoogleClientId(await this.authRepository.getStoredGoogleClientId())
+        : '';
+    const storedClientId = this.isValidGoogleClientId(rawStored) ? rawStored : '';
+    const clientId = storedClientId || envClientId;
     return {
       clientId,
       configured: Boolean(clientId),
+      source: storedClientId ? 'database' : envClientId ? 'env' : 'none',
     };
   }
 
   async saveGoogleOAuthConfig(rawClientId: string) {
-    const clean = rawClientId.trim();
-    if (!clean.endsWith('.apps.googleusercontent.com')) {
+    const clean = this.sanitizeGoogleClientId(rawClientId);
+    if (clean.length === 0) {
+      await this.authRepository.saveStoredGoogleClientId('');
+      return this.getGoogleOAuthConfig();
+    }
+    if (!this.isValidGoogleClientId(clean)) {
       throw new BadRequestException(
         'Please enter a valid Google OAuth 2.0 Web Client ID ending in .apps.googleusercontent.com',
       );
@@ -222,15 +253,28 @@ export class AuthService {
     return {
       clientId: saved,
       configured: true,
+      source: 'database',
     };
   }
 
-  async googleAuthenticate(dto: GoogleAuthDto): Promise<AuthResponseDto> {
+  async googleAuthenticate(
+    dto: GoogleAuthDto,
+    meta?: { userAgent?: string; ipAddress?: string },
+  ): Promise<AuthResponseDto> {
     if (!dto.accessToken && !dto.idToken) {
       throw new BadRequestException('Google OAuth token is required');
     }
 
-    const { clientId: configuredClientId } = await this.getGoogleOAuthConfig();
+    const rawEnv = this.sanitizeGoogleClientId(
+      this.configService.get('GOOGLE_CLIENT_ID', { infer: true }),
+    );
+    const rawStored =
+      typeof this.authRepository.getStoredGoogleClientId === 'function'
+        ? this.sanitizeGoogleClientId(await this.authRepository.getStoredGoogleClientId())
+        : '';
+    const allowedClientIds = new Set(
+      [rawStored, rawEnv].filter((id) => this.isValidGoogleClientId(id)),
+    );
 
     let googleId = '';
     let email = '';
@@ -240,18 +284,37 @@ export class AuthService {
 
     if (dto.accessToken) {
       const token = dto.accessToken.trim();
-      if (configuredClientId) {
+      let tokenInfoSub = '';
+      let tokenInfoEmail = '';
+      let tokenInfoVerified = false;
+
+      if (allowedClientIds.size > 0) {
         const tokenInfoRes = await fetch(
           `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
         );
         if (!tokenInfoRes.ok) {
           throw new UnauthorizedException('Invalid or expired Google access token');
         }
-        const tokenInfo = (await tokenInfoRes.json()) as { aud?: string; azp?: string };
-        const aud = String(tokenInfo.aud ?? tokenInfo.azp ?? '').trim();
-        if (aud && aud !== configuredClientId) {
+        const tokenInfo = (await tokenInfoRes.json()) as {
+          aud?: string;
+          azp?: string;
+          sub?: string;
+          email?: string;
+          email_verified?: string | boolean;
+        };
+        const aud = String(tokenInfo.aud ?? '').trim();
+        const azp = String(tokenInfo.azp ?? '').trim();
+        const matchesAudience =
+          (!aud && !azp) ||
+          (aud && allowedClientIds.has(aud)) ||
+          (azp && allowedClientIds.has(azp));
+        if (!matchesAudience) {
           throw new UnauthorizedException('Google token audience mismatch');
         }
+        tokenInfoSub = String(tokenInfo.sub ?? '').trim();
+        tokenInfoEmail = String(tokenInfo.email ?? '').toLowerCase().trim();
+        tokenInfoVerified =
+          tokenInfo.email_verified === true || String(tokenInfo.email_verified) === 'true';
       }
 
       const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -263,14 +326,17 @@ export class AuthService {
       const profile = (await userInfoRes.json()) as {
         sub?: string;
         email?: string;
-        email_verified?: boolean;
+        email_verified?: string | boolean;
         name?: string;
         given_name?: string;
         picture?: string;
       };
-      googleId = String(profile.sub ?? '').trim();
-      email = String(profile.email ?? '').toLowerCase().trim();
-      emailVerified = Boolean(profile.email_verified);
+      googleId = String(profile.sub ?? tokenInfoSub).trim();
+      email = String(profile.email ?? tokenInfoEmail).toLowerCase().trim();
+      emailVerified =
+        profile.email_verified === true ||
+        String(profile.email_verified) === 'true' ||
+        tokenInfoVerified;
       displayName =
         String(profile.name ?? profile.given_name ?? email.split('@')[0] ?? 'Learner').trim();
       avatarUrl = profile.picture ? String(profile.picture) : undefined;
@@ -285,14 +351,23 @@ export class AuthService {
       const payload = (await verifyRes.json()) as {
         sub?: string;
         aud?: string;
+        azp?: string;
         email?: string;
         email_verified?: string | boolean;
         name?: string;
         given_name?: string;
         picture?: string;
       };
-      if (configuredClientId && payload.aud && payload.aud !== configuredClientId) {
-        throw new UnauthorizedException('Google ID credential audience mismatch');
+      if (allowedClientIds.size > 0) {
+        const aud = String(payload.aud ?? '').trim();
+        const azp = String(payload.azp ?? '').trim();
+        const matchesAudience =
+          (!aud && !azp) ||
+          (aud && allowedClientIds.has(aud)) ||
+          (azp && allowedClientIds.has(azp));
+        if (!matchesAudience) {
+          throw new UnauthorizedException('Google ID credential audience mismatch');
+        }
       }
       googleId = String(payload.sub ?? '').trim();
       email = String(payload.email ?? '').toLowerCase().trim();
@@ -311,6 +386,10 @@ export class AuthService {
     }
 
     const settings = await this.loadPlatformSettings();
+    const requestedRole = dto.accountType === 'TEACHER' ? Role.TEACHER : Role.STUDENT;
+    const shouldApplyRequestedRole =
+      dto.mode === 'register' || dto.explicitAccountType === true;
+
     const existing = await this.authRepository.findByEmail(email);
     if (existing) {
       if (!existing.isActive) {
@@ -320,14 +399,55 @@ export class AuthService {
       if (settings.maintenanceMode && !existingOperator) {
         throw new ForbiddenException('Knowmili is in maintenance. Please try again later.');
       }
+
+      const isSwitchableRole =
+        existing.role === Role.STUDENT || existing.role === Role.TEACHER;
+      const targetRole =
+        isSwitchableRole && shouldApplyRequestedRole ? requestedRole : existing.role;
+      const roleChangedToTeacher =
+        existing.role !== Role.TEACHER && targetRole === Role.TEACHER;
+
       const existingId = existing._id?.toHexString() ?? '';
       const linked =
-        (existingId
-          ? await this.authRepository.linkGoogleAccount(existingId, googleId, avatarUrl)
-          : null) ?? existing;
+        (existingId && typeof this.authRepository.linkGoogleAccount === 'function'
+          ? await this.authRepository.linkGoogleAccount(
+              existingId,
+              googleId,
+              avatarUrl,
+              targetRole !== existing.role ? targetRole : undefined,
+            )
+          : null) ?? { ...existing, role: targetRole };
+
+      if (existingId) {
+        if (typeof this.authRepository.ensureStarterWallet === 'function') {
+          await this.authRepository.ensureStarterWallet(existingId);
+        }
+        if (
+          linked.role === Role.TEACHER &&
+          typeof this.authRepository.ensureStarterTeacherProfile === 'function'
+        ) {
+          await this.authRepository.ensureStarterTeacherProfile(existingId, {
+            displayName: linked.displayName || displayName,
+            email: linked.email,
+            avatarUrl: linked.avatarUrl ?? avatarUrl,
+          });
+        }
+      }
+
+      let needsTeacherSetup = false;
+      if (linked.role === Role.TEACHER && (roleChangedToTeacher || dto.mode === 'register')) {
+        const setupDone =
+          existingId &&
+          typeof this.authRepository.hasCompletedTeacherSubjectSetup === 'function'
+            ? await this.authRepository.hasCompletedTeacherSubjectSetup(existingId)
+            : false;
+        needsTeacherSetup = !setupDone;
+      }
+
       return {
-        ...this.buildAuthResponse(linked),
+        ...(await this.buildAuthResponse(linked, meta)),
         isNewUser: false,
+        needsTeacherSetup,
       };
     }
 
@@ -345,12 +465,14 @@ export class AuthService {
       passwordHash: randomPasswordHash,
       googleId,
       avatarUrl,
-      role: dto.accountType === 'TEACHER' ? Role.TEACHER : Role.STUDENT,
+      role: requestedRole,
+      locale: settings.defaultLocale,
     });
 
     return {
-      ...this.buildAuthResponse(created),
+      ...(await this.buildAuthResponse(created, meta)),
       isNewUser: true,
+      needsTeacherSetup: requestedRole === Role.TEACHER,
     };
   }
 
@@ -422,10 +544,110 @@ export class AuthService {
     return timingSafeEqual(keyBuffer, derivedBuffer);
   }
 
-  private buildAuthResponse(user: UserDocument): AuthResponseDto {
+  async refreshSession(rawRefreshToken: string): Promise<AuthResponseDto> {
+    if (!rawRefreshToken) {
+      throw new UnauthorizedException('Refresh token is required');
+    }
+    const refreshSecret =
+      this.configService.get('JWT_REFRESH_SECRET', { infer: true }) ||
+      'dev-only-change-me-refresh-secret-key';
+    let decoded: { sub?: string; sessionId?: string; tokenType?: string };
+    try {
+      decoded = jwt.verify(rawRefreshToken, refreshSecret) as {
+        sub?: string;
+        sessionId?: string;
+        tokenType?: string;
+      };
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+    if (!decoded?.sub || !decoded?.sessionId || decoded.tokenType !== 'refresh') {
+      throw new UnauthorizedException('Invalid refresh token payload');
+    }
+
+    const tokenHash = this.hashOtp(rawRefreshToken);
+    const session = await this.authRepository.findValidSession(decoded.sessionId, tokenHash);
+    if (!session) {
+      throw new UnauthorizedException('Session expired or revoked');
+    }
+
+    const user = await this.authRepository.findById(decoded.sub);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException('Account is inactive or not found');
+    }
+
+    return await this.buildAuthResponse(user, undefined, decoded.sessionId);
+  }
+
+  async listSessions(userId: string) {
+    if (typeof this.authRepository.listActiveSessions !== 'function') {
+      return { sessions: [] };
+    }
+    const sessions = await this.authRepository.listActiveSessions(userId);
+    return { sessions };
+  }
+
+  async revokeSession(userId: string, sessionId: string) {
+    const revoked = await this.authRepository.revokeSession(userId, sessionId);
+    return { revoked };
+  }
+
+  async logoutSession(userId: string, sessionId?: string) {
+    if (sessionId && typeof this.authRepository.revokeSession === 'function') {
+      await this.authRepository.revokeSession(userId, sessionId);
+    }
+    return { loggedOut: true };
+  }
+
+  async deactivateAccount(userId: string, reason?: string) {
+    const ok = await this.authRepository.deactivateUser(userId, reason);
+    if (!ok) {
+      throw new NotFoundException('User not found');
+    }
+    return { deactivated: true };
+  }
+
+  private async buildAuthResponse(
+    user: UserDocument,
+    meta?: { userAgent?: string; ipAddress?: string },
+    existingSessionId?: string,
+  ): Promise<AuthResponseDto> {
     const id = user._id?.toHexString() ?? '';
     const secret = this.configService.get('JWT_ACCESS_SECRET', { infer: true });
     const expiresIn = this.configService.get('JWT_ACCESS_EXPIRES_IN', { infer: true });
+    const refreshSecret =
+      this.configService.get('JWT_REFRESH_SECRET', { infer: true }) ||
+      'dev-only-change-me-refresh-secret-key';
+    const refreshExpiresIn =
+      this.configService.get('JWT_REFRESH_EXPIRES_IN', { infer: true }) || '7d';
+
+    let sessionId = existingSessionId;
+    let refreshToken: string | undefined;
+
+    if (typeof this.authRepository.createSession === 'function') {
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      if (!sessionId) {
+        sessionId = await this.authRepository.createSession({
+          userId: id,
+          tokenHash: 'pending',
+          userAgent: meta?.userAgent,
+          ipAddress: meta?.ipAddress,
+          expiresAt,
+        });
+      }
+      refreshToken = jwt.sign(
+        {
+          sub: id,
+          sessionId,
+          nonce: randomBytes(8).toString('hex'),
+          tokenType: 'refresh',
+        },
+        refreshSecret,
+        { expiresIn: refreshExpiresIn as SignOptions['expiresIn'] },
+      );
+      await this.authRepository.rotateSessionToken(sessionId, this.hashOtp(refreshToken), expiresAt);
+    }
+
     const signOptions: SignOptions = {
       expiresIn: expiresIn as SignOptions['expiresIn'],
     };
@@ -435,6 +657,7 @@ export class AuthService {
         sub: id,
         email: user.email,
         role: user.role,
+        ...(sessionId ? { sessionId } : {}),
       },
       secret,
       signOptions,
@@ -442,6 +665,8 @@ export class AuthService {
 
     return {
       accessToken,
+      ...(refreshToken ? { refreshToken } : {}),
+      ...(sessionId ? { sessionId } : {}),
       user: {
         id,
         email: user.email,

@@ -21,10 +21,18 @@ import { DEFAULT_COUNTRIES } from './default-countries';
 import {
   defaultDurationPlans,
   normalizeDurationPlans,
+  normalizeTimeFreezePlans,
   paceForPlan,
   suggestedMonths,
 } from './course-duration';
 import { courseTimeView, type CourseTimeDay, type CourseTimeDoc } from './course-time';
+import {
+  siteActivityView,
+  type SiteActivityDay,
+  type SiteActivityDoc,
+  type SiteActivityPage,
+  type SiteActivitySection,
+} from './site-activity';
 import {
   normalizeMarketingAds,
   normalizeSocialPosts,
@@ -198,14 +206,60 @@ export class CatalogRepository {
     }));
   }
 
+  private readonly maxUserBookmarks = 30;
+
+  private async syncTheoryBookmarks(userId: string) {
+    const db = await this.mongo.getDb();
+    const readers = await db
+      .collection('user_theory_reader')
+      .find({ userId, bookmarked: true })
+      .toArray();
+    if (readers.length === 0) return;
+    const existing = await db.collection('user_course_bookmarks').find({ userId }).toArray();
+    const keys = new Set(existing.map((doc) => `${String(doc.kind ?? '')}:${String(doc.courseId ?? '')}`));
+    let count = existing.length;
+    const now = new Date();
+    for (const reader of readers) {
+      const theoryId = String(reader.theoryId ?? '').trim();
+      if (!theoryId || keys.has(`theory:${theoryId}`) || count >= this.maxUserBookmarks) continue;
+      let title = 'Theory chapter';
+      let description = '';
+      if (ObjectId.isValid(theoryId)) {
+        const theory = await db.collection('admin_theory').findOne({ _id: new ObjectId(theoryId) });
+        if (theory?.title) title = String(theory.title);
+        description = String(theory?.summary ?? theory?.subCategoryTitle ?? '');
+      }
+      await db.collection('user_course_bookmarks').updateOne(
+        { userId, courseId: theoryId, kind: 'theory' },
+        {
+          $set: {
+            userId,
+            courseId: theoryId,
+            kind: 'theory',
+            title,
+            description,
+            path: `/${userId}/dashboard/theory?theoryId=${encodeURIComponent(theoryId)}`,
+            updatedAt: now,
+          },
+          $setOnInsert: { createdAt: now },
+        },
+        { upsert: true },
+      );
+      keys.add(`theory:${theoryId}`);
+      count += 1;
+    }
+  }
+
   async listCourseBookmarks(userId: string) {
     const safeUserId = (userId || '').trim();
     if (!safeUserId) return [];
+    await this.syncTheoryBookmarks(safeUserId);
     const db = await this.mongo.getDb();
     const docs = await db
       .collection('user_course_bookmarks')
       .find({ userId: safeUserId })
       .sort({ createdAt: -1 })
+      .limit(this.maxUserBookmarks)
       .toArray();
     return docs.map((doc) => ({
       id: doc._id.toHexString(),
@@ -235,6 +289,13 @@ export class CatalogRepository {
     }
     const db = await this.mongo.getDb();
     const now = new Date();
+    const existing = await db.collection('user_course_bookmarks').findOne({ userId, courseId, kind });
+    if (!existing) {
+      const count = await db.collection('user_course_bookmarks').countDocuments({ userId });
+      if (count >= this.maxUserBookmarks) {
+        throw new BadRequestException('You can save up to 30 bookmarks.');
+      }
+    }
     await db.collection('user_course_bookmarks').updateOne(
       { userId, courseId, kind },
       {
@@ -260,6 +321,12 @@ export class CatalogRepository {
     const kind = payload.kind.trim();
     const db = await this.mongo.getDb();
     await db.collection('user_course_bookmarks').deleteOne({ userId, courseId, kind });
+    if (kind === 'theory') {
+      await db.collection('user_theory_reader').updateOne(
+        { userId, theoryId: courseId },
+        { $set: { bookmarked: false, updatedAt: new Date() } },
+      );
+    }
     return this.listCourseBookmarks(userId);
   }
 
@@ -374,6 +441,17 @@ export class CatalogRepository {
             studyDaysPerWeek,
           ),
           plans,
+          timeFreezePlans: normalizeTimeFreezePlans(doc?.timeFreezePlans)
+            .filter((plan) => plan.active)
+            .map((plan) => {
+              const quote = quotePrice(plan.priceUsd, rules.get(`course:${course.id}:${plan.id}`));
+              return {
+                ...plan,
+                listPriceUsd: quote.listPrice,
+                priceUsd: quote.salePrice,
+                discountLabel: quote.label,
+              };
+            }),
         };
       }),
     };
@@ -460,20 +538,34 @@ export class CatalogRepository {
     }
     const db = await this.mongo.getDb();
     const now = new Date();
+    const existing = await db.collection('user_started_courses').findOne({
+      userId: payload.userId,
+      subCategoryId: payload.subCategoryId,
+    });
+    const existingCompleted = Array.isArray(existing?.completedLevelNumbers)
+      ? existing.completedLevelNumbers.map((item) => Number(item)).filter((item) => item > 0)
+      : [];
+    const incomingCompleted = (payload.completedLevelNumbers ?? [])
+      .map((item) => Number(item))
+      .filter((item) => item > 0);
+    const mergedProgress = this.mergeLevelProgress(
+      existing?.levelProgress,
+      payload.levelProgress,
+    );
     const doc = {
       userId: payload.userId,
       subCategoryId: payload.subCategoryId,
-      subCategoryTitle: payload.subCategoryTitle ?? '',
-      categoryPageRoute: payload.categoryPageRoute ?? '/courses',
-      examPath: payload.examPath ?? `/exam/${payload.subCategoryId}`,
-      totalLevels: payload.totalLevels ?? 1,
-      completedLevelNumbers: payload.completedLevelNumbers ?? [],
-      lastLevelNumber: payload.lastLevelNumber ?? 1,
-      xpEarned: payload.xpEarned ?? 0,
+      subCategoryTitle: payload.subCategoryTitle ?? String(existing?.subCategoryTitle ?? ''),
+      categoryPageRoute: payload.categoryPageRoute ?? String(existing?.categoryPageRoute ?? '/courses'),
+      examPath: payload.examPath ?? String(existing?.examPath ?? `/exam/${payload.subCategoryId}`),
+      totalLevels: payload.totalLevels ?? Number(existing?.totalLevels ?? 1),
+      completedLevelNumbers: Array.from(new Set([...existingCompleted, ...incomingCompleted])).sort(
+        (a, b) => a - b,
+      ),
+      lastLevelNumber: payload.lastLevelNumber ?? Number(existing?.lastLevelNumber ?? 1),
+      xpEarned: Math.max(Number(existing?.xpEarned ?? 0), payload.xpEarned ?? 0),
       updatedAt: now,
-      ...(payload.levelProgress
-        ? { levelProgress: this.normalizeLevelProgress(payload.levelProgress) }
-        : {}),
+      levelProgress: mergedProgress,
     };
     await db
       .collection('user_started_courses')
@@ -616,6 +708,277 @@ export class CatalogRepository {
     };
   }
 
+  async listSiteActivity(userId: string, dayKey = '') {
+    const safeUserId = (userId || '').trim();
+    const db = await this.mongo.getDb();
+    const row = await db.collection('user_site_activity').findOne({ userId: safeUserId });
+    return siteActivityView((row ?? { userId: safeUserId }) as SiteActivityDoc, new Date(), dayKey);
+  }
+
+  async recordSiteActivity(payload: {
+    userId: string;
+    action: 'enter' | 'heartbeat' | 'leave' | 'page' | 'question' | 'login';
+    dayKey?: string;
+    path?: string;
+    title?: string;
+    section?: string;
+    login?: boolean;
+    question?: {
+      questionId: string;
+      prompt?: string;
+      subCategoryId?: string;
+      levelNumber?: number;
+      timeMs: number;
+      correct?: boolean;
+      source?: string;
+    };
+  }) {
+    const userId = payload.userId.trim();
+    if (!userId) throw new BadRequestException('Sign in before recording site time.');
+    const dayKey = /^\d{4}-\d{2}-\d{2}$/.test(payload.dayKey ?? '')
+      ? String(payload.dayKey)
+      : new Date().toISOString().slice(0, 10);
+    const path = String(payload.path ?? '').trim().slice(0, 300) || '/';
+    const title = String(payload.title ?? '').trim().slice(0, 160) || path;
+    const section = String(payload.section ?? '').trim().slice(0, 80) || 'Website';
+    const db = await this.mongo.getDb();
+    const col = db.collection('user_site_activity');
+    const now = new Date();
+    const [existing, user] = await Promise.all([
+      col.findOne({ userId }),
+      ObjectId.isValid(userId) ? db.collection('users').findOne({ _id: new ObjectId(userId) }) : Promise.resolve(null),
+    ]);
+    const accountStart = user?.createdAt ? new Date(user.createdAt as string | Date) : null;
+    const savedStart = existing?.firstSeenAt ? new Date(existing.firstSeenAt as string | Date) : null;
+    const firstSeenAt =
+      savedStart && accountStart
+        ? new Date(Math.min(savedStart.getTime(), accountStart.getTime()))
+        : (savedStart ?? accountStart ?? now);
+
+    const doc: SiteActivityDoc & { days: SiteActivityDay[] } = {
+      userId,
+      firstSeenAt,
+      lastSeenAt: existing?.lastSeenAt ? new Date(existing.lastSeenAt as string | Date) : now,
+      openSince: existing?.openSince ? new Date(existing.openSince as string | Date) : null,
+      lastBeatAt: existing?.lastBeatAt ? new Date(existing.lastBeatAt as string | Date) : null,
+      openDay: existing?.openDay ? String(existing.openDay) : null,
+      openPath: existing?.openPath ? String(existing.openPath) : null,
+      openTitle: existing?.openTitle ? String(existing.openTitle) : null,
+      openSection: existing?.openSection ? String(existing.openSection) : null,
+      closedActiveMs: Math.max(0, Number(existing?.closedActiveMs ?? 0)),
+      days: Array.isArray(existing?.days) ? (existing.days as SiteActivityDay[]) : [],
+    };
+
+    const ensureDay = (day: string) => {
+      let row = doc.days.find((item) => item.day === day);
+      if (!row) {
+        row = {
+          day,
+          activeMs: 0,
+          visits: 0,
+          loggedIn: false,
+          loginCount: 0,
+          pages: [],
+          sections: [],
+          questions: [],
+          pageViews: [],
+        };
+        doc.days.push(row);
+      }
+      row.pages = Array.isArray(row.pages) ? row.pages : [];
+      row.sections = Array.isArray(row.sections) ? row.sections : [];
+      row.questions = Array.isArray(row.questions) ? row.questions : [];
+      row.pageViews = Array.isArray(row.pageViews) ? row.pageViews : [];
+      return row;
+    };
+
+    const addPageTime = (day: string, pagePath: string, pageTitle: string, pageSection: string, ms: number) => {
+      const row = ensureDay(day);
+      row.activeMs = Number(row.activeMs ?? 0) + ms;
+      const page = row.pages.find((item) => item.path === pagePath);
+      if (page) page.activeMs = Number(page.activeMs ?? 0) + ms;
+      else {
+        row.pages.push({
+          path: pagePath,
+          title: pageTitle,
+          section: pageSection,
+          activeMs: ms,
+          visits: 0,
+        });
+      }
+      const sectionRow = row.sections.find((item) => item.section === pageSection);
+      if (sectionRow) sectionRow.activeMs = Number(sectionRow.activeMs ?? 0) + ms;
+      else row.sections.push({ section: pageSection, activeMs: ms, visits: 0 });
+    };
+
+    const closeOpen = (endAt: number) => {
+      if (!doc.openSince) return;
+      const opened = new Date(doc.openSince).getTime();
+      const add = Math.max(0, endAt - opened);
+      doc.closedActiveMs = Number(doc.closedActiveMs ?? 0) + add;
+      addPageTime(
+        doc.openDay || dayKey,
+        String(doc.openPath || path),
+        String(doc.openTitle || title),
+        String(doc.openSection || section),
+        add,
+      );
+      doc.openSince = null;
+      doc.lastBeatAt = null;
+      doc.openDay = null;
+    };
+
+    const markLogin = (day: string) => {
+      const row = ensureDay(day);
+      row.loggedIn = true;
+      row.loginCount = Number(row.loginCount ?? 0) + 1;
+      if (!row.firstLoginAt) row.firstLoginAt = now.toISOString();
+    };
+
+    const notePage = (day: string, nextPath: string, nextTitle: string, nextSection: string) => {
+      const row = ensureDay(day);
+      row.loggedIn = true;
+      const page = row.pages.find((item) => item.path === nextPath);
+      if (page) {
+        page.visits = Number(page.visits ?? 0) + 1;
+        page.title = nextTitle;
+        page.section = nextSection;
+        page.lastSeenAt = now.toISOString();
+      } else {
+        const created: SiteActivityPage = {
+          path: nextPath,
+          title: nextTitle,
+          section: nextSection,
+          activeMs: 0,
+          visits: 1,
+          lastSeenAt: now.toISOString(),
+        };
+        row.pages.push(created);
+      }
+      const sectionRow = row.sections.find((item) => item.section === nextSection);
+      if (sectionRow) sectionRow.visits = Number(sectionRow.visits ?? 0) + 1;
+      else {
+        const created: SiteActivitySection = { section: nextSection, activeMs: 0, visits: 1 };
+        row.sections.push(created);
+      }
+      row.pageViews.push({
+        path: nextPath,
+        title: nextTitle,
+        section: nextSection,
+        at: now.toISOString(),
+      });
+      if (row.pageViews.length > 120) row.pageViews = row.pageViews.slice(-120);
+      if (row.pages.length > 80) {
+        row.pages.sort((a, b) => Number(b.activeMs ?? 0) - Number(a.activeMs ?? 0));
+        row.pages = row.pages.slice(0, 80);
+      }
+    };
+
+    if (payload.action === 'enter' || payload.action === 'login') {
+      if (doc.openSince) {
+        const beat = doc.lastBeatAt ? new Date(doc.lastBeatAt).getTime() : new Date(doc.openSince).getTime();
+        closeOpen(Math.min(now.getTime(), beat + 20_000));
+      }
+      doc.openSince = now;
+      doc.lastBeatAt = now;
+      doc.openDay = dayKey;
+      doc.openPath = path;
+      doc.openTitle = title;
+      doc.openSection = section;
+      const today = ensureDay(dayKey);
+      today.visits = Number(today.visits ?? 0) + 1;
+      today.loggedIn = true;
+      notePage(dayKey, path, title, section);
+      if (payload.action === 'login' || payload.login) markLogin(dayKey);
+    } else if (payload.action === 'page') {
+      if (doc.openSince) {
+        const beat = doc.lastBeatAt ? new Date(doc.lastBeatAt).getTime() : new Date(doc.openSince).getTime();
+        closeOpen(Math.min(now.getTime(), beat + 20_000));
+      }
+      doc.openSince = now;
+      doc.lastBeatAt = now;
+      doc.openDay = dayKey;
+      doc.openPath = path;
+      doc.openTitle = title;
+      doc.openSection = section;
+      ensureDay(dayKey).loggedIn = true;
+      notePage(dayKey, path, title, section);
+    } else if (payload.action === 'heartbeat') {
+      if (!doc.openSince) {
+        doc.openSince = now;
+        doc.openDay = dayKey;
+        doc.openPath = path;
+        doc.openTitle = title;
+        doc.openSection = section;
+        const today = ensureDay(dayKey);
+        today.visits = Number(today.visits ?? 0) + 1;
+        today.loggedIn = true;
+        notePage(dayKey, path, title, section);
+      } else if (doc.openPath && doc.openPath !== path) {
+        const beat = doc.lastBeatAt ? new Date(doc.lastBeatAt).getTime() : new Date(doc.openSince).getTime();
+        closeOpen(Math.min(now.getTime(), beat + 20_000));
+        doc.openSince = now;
+        doc.openDay = dayKey;
+        doc.openPath = path;
+        doc.openTitle = title;
+        doc.openSection = section;
+        notePage(dayKey, path, title, section);
+      }
+      doc.lastBeatAt = now;
+      doc.openPath = path;
+      doc.openTitle = title;
+      doc.openSection = section;
+      ensureDay(dayKey).loggedIn = true;
+    } else if (payload.action === 'question') {
+      const question = payload.question;
+      if (question?.questionId) {
+        const row = ensureDay(dayKey);
+        row.questions.push({
+          questionId: String(question.questionId).slice(0, 80),
+          prompt: String(question.prompt ?? 'Question').slice(0, 400),
+          subCategoryId: question.subCategoryId ? String(question.subCategoryId).slice(0, 80) : undefined,
+          levelNumber: Number.isFinite(Number(question.levelNumber)) ? Number(question.levelNumber) : undefined,
+          timeMs: Math.max(0, Number(question.timeMs ?? 0)),
+          answeredAt: now.toISOString(),
+          correct: typeof question.correct === 'boolean' ? question.correct : undefined,
+          source: question.source ? String(question.source).slice(0, 40) : 'course-exam',
+        });
+        if (row.questions.length > 250) row.questions = row.questions.slice(-250);
+      }
+    } else {
+      closeOpen(now.getTime());
+    }
+
+    doc.lastSeenAt = now;
+    if (doc.days.length > 400) {
+      doc.days.sort((a, b) => a.day.localeCompare(b.day));
+      doc.days = doc.days.slice(-400);
+    }
+
+    await col.updateOne(
+      { userId },
+      {
+        $set: {
+          userId,
+          firstSeenAt: doc.firstSeenAt,
+          lastSeenAt: doc.lastSeenAt,
+          openSince: doc.openSince,
+          lastBeatAt: doc.lastBeatAt,
+          openDay: doc.openDay,
+          openPath: doc.openPath,
+          openTitle: doc.openTitle,
+          openSection: doc.openSection,
+          closedActiveMs: doc.closedActiveMs,
+          days: doc.days,
+          updatedAt: now,
+        },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true },
+    );
+    return siteActivityView(doc, now, dayKey);
+  }
+
   private normalizePathNodes(rawNodes: unknown, fallbackColor: string) {
     if (!Array.isArray(rawNodes)) return [];
     const allowedTypes = new Set([
@@ -668,8 +1031,30 @@ export class CatalogRepository {
         xp: Math.max(5, Number(n.xp) || 15),
         nodeColor: String(n.nodeColor || fallbackColor || '#58CC02'),
         offsetPx: Number.isFinite(Number(n.offsetPx)) ? Number(n.offsetPx) : 0,
+        skipNode: this.normalizeSkipNode(n.skipNode, fallbackColor),
       };
     });
+  }
+
+  private normalizeSkipNode(raw: unknown, fallbackColor: string) {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const skip = raw as Record<string, unknown>;
+    const paperId = String(skip.paperId ?? '').trim();
+    if (!paperId) return undefined;
+    return {
+      id: String(skip.id ?? `skip-${paperId}`),
+      title: String(skip.title ?? 'Skip exam').trim() || 'Skip exam',
+      paperId,
+      paperTitle: String(skip.paperTitle ?? '').trim(),
+      examKind: skip.examKind ? String(skip.examKind) : undefined,
+      paperType: skip.paperType ? String(skip.paperType) : undefined,
+      passingScore: Math.min(100, Math.max(1, Number(skip.passingScore) || 60)),
+      durationMinutes: Math.min(300, Math.max(1, Number(skip.durationMinutes) || 30)),
+      xp: Math.max(5, Number(skip.xp) || 15),
+      nodeColor: String(skip.nodeColor || fallbackColor || '#F59E0B'),
+      nodeIcon: skip.nodeIcon ? String(skip.nodeIcon) : 'target',
+      offsetPx: Number.isFinite(Number(skip.offsetPx)) ? Number(skip.offsetPx) : 72,
+    };
   }
 
   async findPublishedSubCategories() {
@@ -970,17 +1355,30 @@ export class CatalogRepository {
     practiceId: string;
     completedCharacterIds?: string[];
     xpEarned?: number;
+    reset?: boolean;
   }) {
     const db = await this.mongo.getDb();
     const now = new Date();
-    const uniqueIds = Array.from(
+    const existing = await db.collection('user_alphabet_progress').findOne({
+      userId: payload.userId,
+      practiceId: payload.practiceId,
+    });
+    const incomingIds = Array.from(
       new Set((payload.completedCharacterIds ?? []).map((s) => String(s)).filter(Boolean)),
     );
+    const existingIds = Array.isArray(existing?.completedCharacterIds)
+      ? existing.completedCharacterIds.map((x) => String(x)).filter(Boolean)
+      : [];
+    const uniqueIds = payload.reset
+      ? incomingIds
+      : Array.from(new Set([...existingIds, ...incomingIds]));
+    const existingXp = Math.max(0, Number(existing?.xpEarned ?? 0));
+    const incomingXp = Math.max(0, Number(payload.xpEarned) || 0);
     const doc = {
       userId: payload.userId,
       practiceId: payload.practiceId,
       completedCharacterIds: uniqueIds,
-      xpEarned: Math.max(0, Number(payload.xpEarned) || 0),
+      xpEarned: payload.reset ? incomingXp : Math.max(existingXp, incomingXp),
       updatedAt: now,
     };
     await db
@@ -1055,26 +1453,125 @@ export class CatalogRepository {
     return doc;
   }
 
-  async findAllTheoryLessons() {
+  async findAllTheoryLessons(userId = '') {
     const db = await this.mongo.getDb();
-    const [theoryDocs, examDocs] = await Promise.all([
-      db
-        .collection('admin_theory')
-        .find({ status: { $ne: 'DRAFT' } })
-        .sort({ displayOrder: 1, createdAt: 1 })
-        .toArray(),
-      db.collection('admin_exam_levels').find({}).sort({ levelNumber: 1 }).toArray(),
-    ]);
+    const safeUserId = userId.trim();
+    const [theoryDocs, examDocs, startedCourses, alphabetDocs, categoryPages, alphabetProgress] =
+      await Promise.all([
+        db
+          .collection('admin_theory')
+          .find(safeUserId ? {} : { status: { $ne: 'DRAFT' } })
+          .sort({ displayOrder: 1, createdAt: 1 })
+          .toArray(),
+        safeUserId
+          ? Promise.resolve([])
+          : db.collection('admin_exam_levels').find({}).sort({ levelNumber: 1 }).toArray(),
+        safeUserId
+          ? db.collection('user_started_courses').find({ userId: safeUserId }).toArray()
+          : Promise.resolve([]),
+        safeUserId
+          ? db.collection('admin_foundation_alphabet').find({}).toArray()
+          : Promise.resolve([]),
+        safeUserId
+          ? db.collection('admin_category_pages').find({}).toArray()
+          : Promise.resolve([]),
+        safeUserId
+          ? db.collection('user_alphabet_progress').find({ userId: safeUserId }).toArray()
+          : Promise.resolve([]),
+      ]);
+    const maxReachedLevelByCourse = new Map<string, number>();
+    const rememberReachedLevel = (courseId: string, levelNumber: number) => {
+      if (!courseId || levelNumber <= 0) return;
+      const current = maxReachedLevelByCourse.get(courseId) ?? 0;
+      if (levelNumber > current) maxReachedLevelByCourse.set(courseId, levelNumber);
+    };
+    for (const course of startedCourses) {
+      const subCategoryId = String(course.subCategoryId ?? '').trim();
+      if (!subCategoryId) continue;
+      rememberReachedLevel(subCategoryId, Math.max(1, Math.round(Number(course.lastLevelNumber) || 1)));
+      if (Array.isArray(course.completedLevelNumbers)) {
+        for (const value of course.completedLevelNumbers) {
+          rememberReachedLevel(subCategoryId, Math.round(Number(value) || 0));
+        }
+      }
+      if (Array.isArray(course.levelProgress)) {
+        for (const row of course.levelProgress as Array<{ levelNumber?: number }>) {
+          rememberReachedLevel(subCategoryId, Math.round(Number(row?.levelNumber) || 0));
+        }
+      }
+    }
+    for (const progress of alphabetProgress) {
+      const practiceId = String(progress.practiceId ?? '').trim();
+      if (practiceId) rememberReachedLevel(practiceId, 1);
+    }
+
+    const categoryIdBySubCategory = new Map<string, string>();
+    const categoryIdByRoute = new Map<string, string>();
+    for (const page of categoryPages) {
+      const categoryId = String(page.categoryId ?? '').trim();
+      const route = String(page.targetRoute ?? '')
+        .trim()
+        .toLowerCase();
+      if (categoryId && route) categoryIdByRoute.set(route, categoryId);
+      const subs = Array.isArray(page.subCategories)
+        ? (page.subCategories as Array<Record<string, unknown>>)
+        : [];
+      for (const sub of subs) {
+        const subId = String(sub.id ?? '').trim();
+        if (subId && categoryId) categoryIdBySubCategory.set(subId, categoryId);
+      }
+    }
+
+    const maxReachedLevelByCategory = new Map<string, number>();
+    for (const course of startedCourses) {
+      const subCategoryId = String(course.subCategoryId ?? '').trim();
+      const reachedLevel = maxReachedLevelByCourse.get(subCategoryId) ?? 0;
+      if (!reachedLevel) continue;
+      const route = String(course.categoryPageRoute ?? '')
+        .trim()
+        .toLowerCase();
+      const categoryId =
+        categoryIdBySubCategory.get(subCategoryId) || categoryIdByRoute.get(route) || '';
+      if (!categoryId) continue;
+      const current = maxReachedLevelByCategory.get(categoryId) ?? 0;
+      if (reachedLevel > current) maxReachedLevelByCategory.set(categoryId, reachedLevel);
+    }
+
+    const alphabetCategoryById = new Map<string, string>();
+    for (const alphabet of alphabetDocs) {
+      const alphabetId = alphabet._id.toHexString();
+      const categoryId = String(alphabet.categoryId ?? '').trim();
+      const courseId = String(alphabet.courseId ?? '').trim();
+      const route = String(alphabet.categoryRoute ?? '')
+        .trim()
+        .toLowerCase();
+      const resolvedCategoryId =
+        categoryId || categoryIdBySubCategory.get(courseId) || categoryIdByRoute.get(route) || '';
+      alphabetCategoryById.set(alphabetId, resolvedCategoryId);
+      const courseReached = courseId ? maxReachedLevelByCourse.get(courseId) ?? 0 : 0;
+      const categoryReached = resolvedCategoryId
+        ? maxReachedLevelByCategory.get(resolvedCategoryId) ?? 0
+        : 0;
+      const alphabetReached = Math.max(
+        maxReachedLevelByCourse.get(alphabetId) ?? 0,
+        courseReached,
+        categoryReached,
+      );
+      if (alphabetReached > 0) rememberReachedLevel(alphabetId, alphabetReached);
+    }
 
     const items: Array<{
       id: string;
       code: string;
       title: string;
       category: string;
+      countryCode?: string;
       categoryId: string;
       categoryTitle: string;
       subCategoryId: string;
       subCategoryTitle: string;
+      levelNumber: number;
+      levelTitle: string;
       summary: string;
       documentHtml: string;
       blocks: Array<Record<string, unknown>>;
@@ -1084,15 +1581,30 @@ export class CatalogRepository {
     }> = [];
 
     theoryDocs.forEach((d, idx) => {
+      const subCategoryId = String(d.subCategoryId ?? '');
+      const levelNumber = Math.max(0, Math.round(Number(d.levelNumber) || 0));
+      if (safeUserId) {
+        const alphabetCategoryId = alphabetCategoryById.get(subCategoryId) ?? '';
+        const reachedLevel = Math.max(
+          maxReachedLevelByCourse.get(subCategoryId) ?? 0,
+          alphabetCategoryId ? maxReachedLevelByCategory.get(alphabetCategoryId) ?? 0 : 0,
+        );
+        if (!reachedLevel) return;
+        const theoryLevel = levelNumber > 0 ? levelNumber : 1;
+        if (theoryLevel > reachedLevel) return;
+      }
       items.push({
         id: d._id.toHexString(),
         code: String(d.code ?? `TH-${idx + 1}`),
         title: String(d.title ?? 'Theory Lesson'),
         category: String(d.category ?? d.subCategoryTitle ?? d.categoryTitle ?? 'THEORY'),
+        countryCode: String(d.countryCode ?? '').toUpperCase(),
         categoryId: String(d.categoryId ?? ''),
         categoryTitle: String(d.categoryTitle ?? ''),
-        subCategoryId: String(d.subCategoryId ?? ''),
+        subCategoryId,
         subCategoryTitle: String(d.subCategoryTitle ?? ''),
+        levelNumber,
+        levelTitle: String(d.levelTitle ?? ''),
         summary: String(d.summary ?? ''),
         documentHtml: String(d.documentHtml ?? ''),
         blocks: Array.isArray(d.blocks) ? (d.blocks as Array<Record<string, unknown>>) : [],
@@ -1127,6 +1639,8 @@ export class CatalogRepository {
             categoryTitle: '',
             subCategoryId: subId,
             subCategoryTitle: subTitle,
+            levelNumber: levelNum,
+            levelTitle: String(lvl.levelTitle ?? `Level ${levelNum}`),
             summary: String(theory?.summary ?? ''),
             documentHtml: '',
             blocks: tBlocks,
@@ -3385,6 +3899,26 @@ export class CatalogRepository {
       .filter((item) => item.levelNumber > 0);
   }
 
+  private mergeLevelProgress(existingValue: unknown, incomingValue: unknown) {
+    const byLevel = new Map<
+      number,
+      { levelNumber: number; questionCount: number; questionsDone: number; repracticeCount: number }
+    >();
+    for (const item of this.normalizeLevelProgress(existingValue)) {
+      byLevel.set(item.levelNumber, item);
+    }
+    for (const item of this.normalizeLevelProgress(incomingValue)) {
+      const current = byLevel.get(item.levelNumber);
+      byLevel.set(item.levelNumber, {
+        levelNumber: item.levelNumber,
+        questionCount: Math.max(current?.questionCount ?? 0, item.questionCount),
+        questionsDone: Math.max(current?.questionsDone ?? 0, item.questionsDone),
+        repracticeCount: Math.max(current?.repracticeCount ?? 0, item.repracticeCount),
+      });
+    }
+    return Array.from(byLevel.values()).sort((a, b) => a.levelNumber - b.levelNumber);
+  }
+
   private async levelAlreadyFinished(userId: string, subCategoryId: string, levelNumber: number) {
     const courseId = subCategoryId.trim();
     if (!userId || !courseId || !Number.isFinite(levelNumber) || levelNumber < 1) return false;
@@ -3698,15 +4232,22 @@ export class CatalogRepository {
       }
       const offers = await this.listCourseDurationOffers(course.id);
       const offer = offers.courses[0];
-      const duration =
-        offer?.plans.find((plan) => plan.id === String(payload.durationPlanId ?? '')) ??
-        offer?.plans[0];
+      const requestedPlanId = String(payload.durationPlanId ?? '');
+      const freezePlan = offer?.timeFreezePlans?.find((plan) => plan.id === requestedPlanId);
+      const guidedPlan =
+        offer?.plans.find((plan) => plan.id === requestedPlanId) ??
+        (freezePlan ? undefined : offer?.plans[0]);
+      const duration = freezePlan ?? guidedPlan;
       if (!duration) {
         throw new BadRequestException('Choose a course duration before paying.');
       }
       const amountUsd = duration.priceUsd;
       const expiresAt = new Date(now);
-      expiresAt.setMonth(expiresAt.getMonth() + duration.months);
+      if (freezePlan) {
+        expiresAt.setDate(expiresAt.getDate() + Math.max(1, freezePlan.days || freezePlan.months * 30));
+      } else {
+        expiresAt.setMonth(expiresAt.getMonth() + duration.months);
+      }
       const levels = await this.findPublishedExamLevels(course.id);
       await db.collection('user_course_subscriptions').updateOne(
         { userId, subCategoryId: course.id },
@@ -3722,7 +4263,7 @@ export class CatalogRepository {
             durationPlanId: duration.id,
             durationLabel: duration.label,
             durationMonths: duration.months,
-            pace: duration.pace,
+            pace: freezePlan ? 'TIME_FREEZE' : guidedPlan?.pace ?? 'CUSTOM',
             expiresAt,
             status: 'ACTIVE',
             updatedAt: now,
@@ -4308,5 +4849,635 @@ export class CatalogRepository {
     if (/^5[1-5]/.test(digits) || /^2[2-7]/.test(digits)) return 'Mastercard';
     if (digits.startsWith('4')) return 'Visa';
     return 'Card';
+  }
+
+  async findPublishedPublicExamPaper(id: string) {
+    if (!ObjectId.isValid(id)) return null;
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_public_exam_papers').findOne({ _id: new ObjectId(id) });
+    if (!doc || String(doc.status ?? 'PUBLISHED') === 'DRAFT') return null;
+    return {
+      id: doc._id.toHexString(),
+      examKind: String(doc.examKind ?? ''),
+      paperType: String(doc.paperType ?? ''),
+      countryCode: String(doc.countryCode ?? ''),
+      categoryId: String(doc.categoryId ?? ''),
+      categoryTitle: String(doc.categoryTitle ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+      paperNumber: Math.max(1, Number(doc.paperNumber) || 1),
+      title: String(doc.title ?? 'Exam paper'),
+      instructions: String(doc.instructions ?? ''),
+      durationMinutes: Math.min(300, Math.max(1, Number(doc.durationMinutes) || 30)),
+      passingScore: Math.min(100, Math.max(1, Number(doc.passingScore) || 60)),
+      xpReward: Math.max(1, Number(doc.xpReward) || 15),
+      status: 'PUBLISHED',
+      shuffleQuestions: Boolean(doc.shuffleQuestions),
+      showAnswersAfterSubmit: doc.showAnswersAfterSubmit !== false,
+      questions: Array.isArray(doc.questions) ? doc.questions : [],
+    };
+  }
+
+  async listPublishedTeacherExamPapers(subCategoryId?: string) {
+    const db = await this.mongo.getDb();
+    const filter: Record<string, string> = { examKind: 'FULL', status: 'PUBLISHED' };
+    if (subCategoryId) filter.subCategoryId = subCategoryId.trim();
+    const docs = await db
+      .collection('teacher_full_exam_papers')
+      .find(filter)
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((doc) => ({
+      id: doc._id.toHexString(),
+      teacherId: String(doc.teacherId ?? ''),
+      issuedByName: String(doc.issuedByName ?? 'Teacher'),
+      examKind: 'FULL',
+      paperType: String(doc.paperType ?? ''),
+      countryCode: String(doc.countryCode ?? ''),
+      categoryId: String(doc.categoryId ?? ''),
+      categoryTitle: String(doc.categoryTitle ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+      paperNumber: Math.max(1, Number(doc.paperNumber) || 1),
+      title: String(doc.title ?? 'Exam paper'),
+      durationMinutes: Math.min(300, Math.max(1, Number(doc.durationMinutes) || 30)),
+      passingScore: Math.min(100, Math.max(1, Number(doc.passingScore) || 60)),
+      status: 'PUBLISHED',
+    }));
+  }
+
+  async listLearningPathSkips(userId: string, subCategoryId?: string) {
+    const db = await this.mongo.getDb();
+    const filter: Record<string, string> = { userId };
+    if (subCategoryId) filter.subCategoryId = subCategoryId;
+    const docs = await db
+      .collection('user_learning_path_skips')
+      .find(filter)
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((doc) => ({
+      userId: String(doc.userId ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      nodeId: String(doc.nodeId ?? ''),
+      paperId: String(doc.paperId ?? ''),
+      scorePercent: Math.max(0, Number(doc.scorePercent) || 0),
+      passed: Boolean(doc.passed),
+      completedBy: doc.passed ? 'skip_exam' : undefined,
+      contentType: doc.contentType ? String(doc.contentType) : undefined,
+      levelNumber: Number(doc.levelNumber) > 0 ? Number(doc.levelNumber) : undefined,
+      nodeTitle: doc.nodeTitle ? String(doc.nodeTitle) : undefined,
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    }));
+  }
+
+  async saveLearningPathSkip(payload: {
+    userId: string;
+    subCategoryId: string;
+    nodeId: string;
+    paperId: string;
+    scorePercent: number;
+  }) {
+    const userId = payload.userId.trim();
+    const subCategoryId = payload.subCategoryId.trim();
+    const nodeId = payload.nodeId.trim();
+    const paperId = payload.paperId.trim();
+    if (!userId || !subCategoryId || !nodeId || !paperId) {
+      throw new BadRequestException('Skip exam details are required.');
+    }
+
+    const paths = await this.findPublishedLearningPaths([subCategoryId]);
+    const path = paths[0];
+    const node = path?.nodes.find((item) => item.id === nodeId);
+    const skipNode = node?.skipNode;
+    if (!path || !node || !skipNode || skipNode.paperId !== paperId) {
+      throw new BadRequestException('This skip exam is not attached to the learning path step.');
+    }
+
+    const paper = await this.findPublishedPublicExamPaper(paperId);
+    if (!paper) {
+      throw new BadRequestException('This skip exam paper is not published.');
+    }
+
+    const scorePercent = Math.min(100, Math.max(0, Number(payload.scorePercent) || 0));
+    const passingScore = Math.min(100, Math.max(1, Number(paper.passingScore) || skipNode.passingScore || 60));
+    const passed = scorePercent >= passingScore;
+    const db = await this.mongo.getDb();
+    const existing = await db.collection('user_learning_path_skips').findOne({ userId, nodeId });
+    const alreadyPassed = Boolean(existing?.passed);
+    const now = new Date();
+    await db.collection('user_learning_path_skips').updateOne(
+      { userId, nodeId },
+      {
+        $set: {
+          userId,
+          subCategoryId,
+          nodeId,
+          paperId,
+          scorePercent: alreadyPassed
+            ? Math.max(scorePercent, Number(existing?.scorePercent) || 0)
+            : scorePercent,
+          passed: alreadyPassed || passed,
+          passingScore,
+          contentType: String(node.contentType ?? ''),
+          levelNumber: Number(node.levelNumber) || 0,
+          nodeTitle: String(node.title ?? ''),
+          completedBy: alreadyPassed || passed ? 'skip_exam' : 'level',
+          updatedAt: now,
+        },
+        $setOnInsert: { createdAt: now },
+      },
+      { upsert: true },
+    );
+
+    if (alreadyPassed || passed) {
+      const contentType = String(node.contentType ?? '');
+      if (contentType === 'exam_level' || (!contentType && node.examLevelId)) {
+        const examSubCategoryId = String(node.examSubCategoryId || subCategoryId);
+        await this.upsertUserStartedCourse({
+          userId,
+          subCategoryId: examSubCategoryId,
+          subCategoryTitle: String(node.examSubCategoryTitle || path.subCategoryTitle || ''),
+          completedLevelNumbers: [Math.max(1, Number(node.levelNumber) || 1)],
+          lastLevelNumber: Math.max(1, Number(node.levelNumber) || 1),
+        });
+      }
+    }
+
+    return {
+      userId,
+      subCategoryId,
+      nodeId,
+      paperId,
+      scorePercent,
+      passed: alreadyPassed || passed,
+      passingScore,
+      completedBy: alreadyPassed || passed ? 'skip_exam' : 'level',
+      contentType: String(node.contentType ?? ''),
+      levelNumber: Number(node.levelNumber) || 0,
+      nodeTitle: String(node.title ?? ''),
+      updatedAt: now.toISOString(),
+    };
+  }
+
+  private mapTheoryReaderDoc(doc: Record<string, unknown>) {
+    const highlights = Array.isArray(doc.highlights) ? doc.highlights : [];
+    const notes = Array.isArray(doc.notes) ? doc.notes : [];
+    const rememberItems = Array.isArray(doc.rememberItems) ? doc.rememberItems : [];
+    return {
+      userId: String(doc.userId ?? ''),
+      theoryId: String(doc.theoryId ?? ''),
+      highlights: highlights.slice(0, 200).map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          id: String(item.id ?? ''),
+          quote: String(item.quote ?? ''),
+          prefix: String(item.prefix ?? ''),
+          suffix: String(item.suffix ?? ''),
+          color: String(item.color ?? 'yellow'),
+          comment: String(item.comment ?? ''),
+          createdAt: item.createdAt ? new Date(item.createdAt as string | Date).toISOString() : '',
+        };
+      }),
+      notes: notes.slice(0, 200).map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          id: String(item.id ?? ''),
+          text: String(item.text ?? ''),
+          quote: String(item.quote ?? ''),
+          createdAt: item.createdAt ? new Date(item.createdAt as string | Date).toISOString() : '',
+        };
+      }),
+      rememberItems: rememberItems.slice(0, 200).map((row) => {
+        const item = row as Record<string, unknown>;
+        return {
+          id: String(item.id ?? ''),
+          text: String(item.text ?? ''),
+          createdAt: item.createdAt ? new Date(item.createdAt as string | Date).toISOString() : '',
+        };
+      }),
+      bookmarked: Boolean(doc.bookmarked),
+      markedRead: Boolean(doc.markedRead),
+      fontSize: Math.min(24, Math.max(13, Math.round(Number(doc.fontSize) || 16))),
+      scrollTop: Math.max(0, Math.round(Number(doc.scrollTop) || 0)),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async listTheoryReaderStates(userId: string, theoryId = '') {
+    const safeUserId = (userId || '').trim();
+    if (!safeUserId) return [];
+    const db = await this.mongo.getDb();
+    const filter: Record<string, unknown> = { userId: safeUserId };
+    const safeTheoryId = theoryId.trim();
+    if (safeTheoryId) filter.theoryId = safeTheoryId;
+    const docs = await db
+      .collection('user_theory_reader')
+      .find(filter)
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((doc) => this.mapTheoryReaderDoc(doc as Record<string, unknown>));
+  }
+
+  async saveTheoryReaderState(payload: {
+    userId: string;
+    theoryId: string;
+    highlights?: Array<{
+      id: string;
+      quote: string;
+      prefix?: string;
+      suffix?: string;
+      color: string;
+      comment?: string;
+      createdAt?: string;
+    }>;
+    notes?: Array<{ id: string; text: string; quote?: string; createdAt?: string }>;
+    rememberItems?: Array<{ id: string; text: string; createdAt?: string }>;
+    bookmarked?: boolean;
+    markedRead?: boolean;
+    fontSize?: number;
+    scrollTop?: number;
+  }) {
+    const userId = payload.userId.trim();
+    const theoryId = payload.theoryId.trim();
+    if (!userId || !theoryId) {
+      throw new BadRequestException('Choose a theory chapter to save notes.');
+    }
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const existing = await db.collection('user_theory_reader').findOne({ userId, theoryId });
+    const next = {
+      userId,
+      theoryId,
+      highlights: (payload.highlights ?? existing?.highlights ?? []).slice(0, 200),
+      notes: (payload.notes ?? existing?.notes ?? []).slice(0, 200),
+      rememberItems: (payload.rememberItems ?? existing?.rememberItems ?? []).slice(0, 200),
+      bookmarked: payload.bookmarked ?? Boolean(existing?.bookmarked),
+      markedRead: payload.markedRead ?? Boolean(existing?.markedRead),
+      fontSize: Math.min(24, Math.max(13, Math.round(Number(payload.fontSize ?? existing?.fontSize) || 16))),
+      scrollTop: Math.max(0, Math.round(Number(payload.scrollTop ?? existing?.scrollTop) || 0)),
+      updatedAt: now,
+    };
+    await db.collection('user_theory_reader').updateOne(
+      { userId, theoryId },
+      { $set: next, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    );
+    if (next.bookmarked) {
+      let title = 'Theory chapter';
+      let description = '';
+      if (ObjectId.isValid(theoryId)) {
+        const theory = await db.collection('admin_theory').findOne({ _id: new ObjectId(theoryId) });
+        if (theory?.title) title = String(theory.title);
+        description = String(theory?.summary ?? theory?.subCategoryTitle ?? '');
+      }
+      try {
+        await this.saveCourseBookmark({
+          userId,
+          courseId: theoryId,
+          kind: 'theory',
+          title,
+          description,
+          path: `/${userId}/dashboard/theory?theoryId=${encodeURIComponent(theoryId)}`,
+        });
+      } catch (error) {
+        await db.collection('user_theory_reader').updateOne(
+          { userId, theoryId },
+          { $set: { bookmarked: false, updatedAt: new Date() } },
+        );
+        throw error;
+      }
+    } else if (existing?.bookmarked) {
+      await db.collection('user_course_bookmarks').deleteOne({
+        userId,
+        courseId: theoryId,
+        kind: 'theory',
+      });
+    }
+    const saved = await db.collection('user_theory_reader').findOne({ userId, theoryId });
+    return this.mapTheoryReaderDoc((saved ?? next) as Record<string, unknown>);
+  }
+
+  private normalizeExplorePath(raw?: string) {
+    const trimmed = String(raw ?? '').trim();
+    if (!trimmed) return '/explore';
+    const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+    return withSlash.length > 1 ? withSlash.replace(/\/+$/, '') : withSlash;
+  }
+
+  private mapExploreMenuItem(doc: Record<string, unknown> & { _id?: { toHexString?: () => string } }) {
+    return {
+      id: String(doc.id ?? doc._id?.toHexString?.() ?? ''),
+      parentId: doc.parentId ? String(doc.parentId) : null,
+      label: String(doc.label ?? ''),
+      path: this.normalizeExplorePath(String(doc.path ?? '')),
+      filterType: String(doc.filterType ?? 'NONE'),
+      filterValue: String(doc.filterValue ?? ''),
+      displayOrder: Number(doc.displayOrder ?? 0),
+      status: String(doc.status ?? 'PUBLISHED'),
+      showOnHome: doc.showOnHome !== false,
+    };
+  }
+
+  private defaultExploreMenuItems() {
+    const now = new Date();
+    const item = (
+      id: string,
+      parentId: string | null,
+      label: string,
+      path: string,
+      filterType: string,
+      filterValue: string,
+      displayOrder: number,
+    ) => ({
+      id,
+      parentId,
+      label,
+      path,
+      filterType,
+      filterValue,
+      displayOrder,
+      status: 'PUBLISHED',
+      showOnHome: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return [
+      item('explore-exam-practice', null, 'Exam practice Courses', '/explore/exam-practice', 'ALL_COURSES', '', 1),
+      item('explore-certificate', null, 'Certificate Courses', '/explore/certificate-courses', 'KEYWORD', 'Certificate', 2),
+      item('explore-complete-exams', null, 'Complete Exams', '/explore/complete-exams', 'PAPER_KIND', 'FULL', 3),
+      item('explore-mock', null, 'Mock Exam Practice', '/explore/mock-exam-practice', 'PAPER_KIND', 'MOCK', 4),
+      item('explore-teachers', null, 'Find a Teacher', '/teachers', 'TEACHERS', '', 5),
+      item('explore-games', null, 'Games', '/explore/games', 'GAMES', '', 6),
+      item('explore-languages', 'explore-exam-practice', 'Languages', '/explore/exam-practice/languages', 'KEYWORD', 'Language', 1),
+      item('explore-development', 'explore-exam-practice', 'Development', '/explore/exam-practice/development', 'KEYWORD', 'Development', 2),
+      item('explore-government', 'explore-exam-practice', 'Government Exams', '/explore/exam-practice/government-exams', 'KEYWORD', 'Government', 3),
+      item('explore-it', 'explore-exam-practice', 'IT and Software', '/explore/exam-practice/it-and-software', 'KEYWORD', 'Software', 4),
+      item('explore-marketing', 'explore-exam-practice', 'Marketing', '/explore/exam-practice/marketing', 'KEYWORD', 'Marketing', 5),
+      item('explore-skills', 'explore-exam-practice', 'Skills and Development', '/explore/exam-practice/skills-and-development', 'KEYWORD', 'SSW', 6),
+      item('explore-japanese', 'explore-languages', 'Japanese', '/explore/exam-practice/languages/japanese', 'KEYWORD', 'Japanese', 1),
+      item('explore-english', 'explore-languages', 'English', '/explore/exam-practice/languages/english', 'KEYWORD', 'English', 2),
+      item('explore-sinhala', 'explore-languages', 'Sinhala', '/explore/exam-practice/languages/sinhala', 'KEYWORD', 'Sinhala', 3),
+      item('explore-ssw', 'explore-skills', 'Japan SSW Exam practice', '/explore/exam-practice/skills-and-development/japan-ssw', 'CATEGORY', '6b2af10367b739be53e57de8', 1),
+    ];
+  }
+
+  async ensureExploreMenuSeeded() {
+    const db = await this.mongo.getDb();
+    await this.dedupeExploreMenu();
+    await db.collection('admin_explore_menu').createIndex({ id: 1 }, { unique: true });
+    const meta = await db.collection('admin_explore_menu_meta').findOne({ key: 'SEEDED' });
+    if (meta) return;
+    const count = await db.collection('admin_explore_menu').countDocuments();
+    if (count === 0) {
+      try {
+        await db.collection('admin_explore_menu').insertMany(this.defaultExploreMenuItems(), { ordered: false });
+      } catch {
+        // Concurrent first loads can race; unique ids keep one copy of each item.
+      }
+    }
+    await this.dedupeExploreMenu();
+    await db.collection('admin_explore_menu_meta').updateOne(
+      { key: 'SEEDED' },
+      { $set: { key: 'SEEDED', seededAt: new Date() } },
+      { upsert: true },
+    );
+  }
+
+  private async dedupeExploreMenu() {
+    const db = await this.mongo.getDb();
+    const docs = await db.collection('admin_explore_menu').find({}).toArray();
+    const seen = new Set<string>();
+    const duplicateIds = [];
+    for (const doc of docs) {
+      const id = String(doc.id ?? '');
+      if (!id) continue;
+      if (seen.has(id)) duplicateIds.push(doc._id);
+      else seen.add(id);
+    }
+    if (duplicateIds.length > 0) {
+      await db.collection('admin_explore_menu').deleteMany({ _id: { $in: duplicateIds } });
+    }
+  }
+
+  async listExploreMenu(publishedOnly = false) {
+    await this.ensureExploreMenuSeeded();
+    const db = await this.mongo.getDb();
+    const filter = publishedOnly ? { status: 'PUBLISHED' } : {};
+    const docs = await db
+      .collection('admin_explore_menu')
+      .find(filter)
+      .sort({ displayOrder: 1, label: 1 })
+      .toArray();
+    return docs.map((doc) => this.mapExploreMenuItem(doc as Record<string, unknown>));
+  }
+
+  async saveExploreMenuItem(payload: {
+    id?: string;
+    parentId?: string | null;
+    label: string;
+    path: string;
+    filterType?: string;
+    filterValue?: string;
+    displayOrder?: number;
+    status?: string;
+    showOnHome?: boolean;
+  }) {
+    await this.ensureExploreMenuSeeded();
+    const label = String(payload.label ?? '').trim();
+    const path = this.normalizeExplorePath(payload.path);
+    if (!label) throw new BadRequestException('Menu label is required.');
+    if (!path.startsWith('/')) throw new BadRequestException('Page path is required.');
+    const allowedFilters = [
+      'NONE',
+      'ALL_COURSES',
+      'CATEGORY',
+      'SUBCATEGORY',
+      'COUNTRY',
+      'KEYWORD',
+      'PAPER_KIND',
+      'TEACHERS',
+      'GAMES',
+    ];
+    const filterType = allowedFilters.includes(String(payload.filterType ?? 'NONE'))
+      ? String(payload.filterType ?? 'NONE')
+      : 'NONE';
+    const db = await this.mongo.getDb();
+    const id = String(payload.id ?? '').trim() || `explore-${Date.now()}`;
+    const parentId = payload.parentId ? String(payload.parentId).trim() : null;
+    if (parentId === id) throw new BadRequestException('A menu item cannot be its own parent.');
+    const duplicate = await db.collection('admin_explore_menu').findOne({ path, id: { $ne: id } });
+    if (duplicate) throw new BadRequestException('That page path is already used by another Explore item.');
+    const now = new Date();
+    const doc = {
+      id,
+      parentId,
+      label,
+      path,
+      filterType,
+      filterValue: String(payload.filterValue ?? '').trim(),
+      displayOrder: Number(payload.displayOrder ?? 0),
+      status: payload.status === 'DRAFT' ? 'DRAFT' : 'PUBLISHED',
+      showOnHome: payload.showOnHome !== false,
+      updatedAt: now,
+    };
+    await db.collection('admin_explore_menu').updateOne(
+      { id },
+      { $set: doc, $setOnInsert: { createdAt: now } },
+      { upsert: true },
+    );
+    return this.mapExploreMenuItem(doc);
+  }
+
+  async deleteExploreMenuItem(id: string) {
+    const db = await this.mongo.getDb();
+    const itemId = String(id ?? '').trim();
+    if (!itemId) throw new BadRequestException('Menu item id is required.');
+    const children = await db.collection('admin_explore_menu').find({ parentId: itemId }).toArray();
+    const ids = [itemId, ...children.map((child) => String(child.id ?? ''))];
+    const nested = await db.collection('admin_explore_menu').find({ parentId: { $in: ids } }).toArray();
+    const allIds = Array.from(new Set([...ids, ...nested.map((child) => String(child.id ?? ''))]));
+    await db.collection('admin_explore_menu').deleteMany({ id: { $in: allIds } });
+    return { deleted: allIds.length };
+  }
+
+  private textMatchesKeyword(haystack: string, keyword: string) {
+    const needle = keyword.trim().toLowerCase();
+    if (!needle) return true;
+    return haystack.toLowerCase().includes(needle);
+  }
+
+  async getExplorePage(path: string) {
+    const items = await this.listExploreMenu(true);
+    const normalized = this.normalizeExplorePath(path);
+    const item =
+      items.find((entry) => entry.path === normalized) ??
+      (normalized === '/explore' ? items.find((entry) => entry.parentId === null) : undefined);
+    if (!item && normalized !== '/explore') {
+      return {
+        item: null,
+        children: [],
+        categories: [],
+        subCategories: [],
+        papers: [],
+        games: [],
+      };
+    }
+    const current = item ?? {
+      id: 'explore-root',
+      parentId: null,
+      label: 'Explore',
+      path: '/explore',
+      filterType: 'ALL_COURSES',
+      filterValue: '',
+      displayOrder: 0,
+      status: 'PUBLISHED',
+      showOnHome: true,
+    };
+    const children = items
+      .filter((entry) => entry.parentId === current.id)
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+    const [categories, subCategories] = await Promise.all([
+      this.findPublishedCourseCategories(),
+      this.findPublishedSubCategories(),
+    ]);
+    const keyword = current.filterValue;
+    const categoryHaystack = (card: { title: string; description: string; badgeLabel: string; countryCode: string }) =>
+      `${card.title} ${card.description} ${card.badgeLabel} ${card.countryCode}`;
+    const subHaystack = (card: { title: string; categoryTitle: string }) =>
+      `${card.title} ${card.categoryTitle}`;
+
+    let filteredCategories = categories;
+    let filteredSubs = subCategories;
+    if (current.filterType === 'CATEGORY') {
+      filteredCategories = categories.filter((card) => card.id === current.filterValue);
+      filteredSubs = subCategories.filter((card) => card.categoryId === current.filterValue);
+    } else if (current.filterType === 'SUBCATEGORY') {
+      filteredCategories = [];
+      filteredSubs = subCategories.filter((card) => card.id === current.filterValue);
+    } else if (current.filterType === 'COUNTRY') {
+      filteredCategories = categories.filter(
+        (card) => card.countryCode.toUpperCase() === current.filterValue.toUpperCase(),
+      );
+      const categoryIds = new Set(filteredCategories.map((card) => card.id));
+      filteredSubs = subCategories.filter((card) => categoryIds.has(card.categoryId));
+    } else if (current.filterType === 'KEYWORD') {
+      filteredCategories = categories.filter((card) => this.textMatchesKeyword(categoryHaystack(card), keyword));
+      filteredSubs = subCategories.filter((card) => this.textMatchesKeyword(subHaystack(card), keyword));
+      if (keyword.toLowerCase() === 'japanese') {
+        filteredCategories = categories.filter((card) =>
+          this.textMatchesKeyword(`${categoryHaystack(card)} ජපන් භාෂාව JLPT`, 'japanese') ||
+          card.title.includes('ජපන්') ||
+          card.title.toLowerCase().includes('japanese'),
+        );
+        const categoryIds = new Set(filteredCategories.map((card) => card.id));
+        filteredSubs = subCategories.filter(
+          (card) =>
+            categoryIds.has(card.categoryId) ||
+            this.textMatchesKeyword(subHaystack(card), 'japanese') ||
+            card.title.includes('ජපන්') ||
+            card.title.toLowerCase().includes('japanese'),
+        );
+      }
+    } else if (current.filterType === 'ALL_COURSES' || current.filterType === 'NONE') {
+      filteredCategories = categories;
+      filteredSubs = subCategories;
+    } else {
+      filteredCategories = [];
+      filteredSubs = [];
+    }
+
+    const db = await this.mongo.getDb();
+    let papers: Array<Record<string, unknown>> = [];
+    if (current.filterType === 'PAPER_KIND') {
+      const examKind = current.filterValue.trim().toUpperCase() || 'FULL';
+      const docs = await db
+        .collection('admin_public_exam_papers')
+        .find({ examKind, status: 'PUBLISHED' })
+        .sort({ paperNumber: 1, updatedAt: -1 })
+        .toArray();
+      papers = docs.map((doc) => ({
+        id: doc._id.toHexString(),
+        title: String(doc.title ?? 'Exam paper'),
+        examKind: String(doc.examKind ?? examKind),
+        paperType: String(doc.paperType ?? ''),
+        subCategoryId: String(doc.subCategoryId ?? ''),
+        subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+        durationMinutes: Number(doc.durationMinutes ?? 30),
+        passingScore: Number(doc.passingScore ?? 60),
+      }));
+    }
+
+    let games: Array<Record<string, unknown>> = [];
+    if (current.filterType === 'GAMES') {
+      const [alphabet, reading] = await Promise.all([
+        this.findPublishedAlphabetPractices(),
+        this.findPublishedReadingPractices(),
+      ]);
+      games = [
+        ...alphabet.map((practice) => ({
+          id: practice.id,
+          title: practice.cardTitle || practice.title,
+          description: practice.cardDescription || practice.description,
+          path: practice.cardCtaLink,
+          kind: 'Alphabet game',
+        })),
+        ...reading.map((practice) => ({
+          id: practice.id,
+          title: practice.title,
+          description: practice.levelLabel,
+          path: `/foundation/reading/${practice.id}`,
+          kind: 'Reading game',
+        })),
+      ];
+    }
+
+    return {
+      item: current,
+      children,
+      categories: filteredCategories,
+      subCategories: filteredSubs,
+      papers,
+      games,
+    };
   }
 }

@@ -1,15 +1,20 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
+  Ip,
   Param,
   Patch,
   Post,
   Put,
 } from '@nestjs/common';
-import { ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
+import { CurrentUser, type AuthenticatedUser } from '@/common/decorators/current-user.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
@@ -18,6 +23,17 @@ import { GoogleAuthDto, SaveGoogleClientConfigDto } from './dto/google-auth.dto'
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { ChangePasswordDto, UpdateProfileDto } from './dto/update-profile.dto';
 
+class RefreshSessionBodyDto {
+  @IsString()
+  refreshToken!: string;
+}
+
+class DeactivateAccountBodyDto {
+  @IsOptional()
+  @IsString()
+  reason?: string;
+}
+
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
@@ -25,10 +41,14 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @ApiOperation({ summary: 'Register a new student account and persist to MongoDB' })
+  @ApiOperation({ summary: 'Register a new student or teacher account and persist to MongoDB' })
   @ApiCreatedResponse({ type: AuthResponseDto })
-  async register(@Body() dto: RegisterDto): Promise<AuthResponseDto> {
-    return this.authService.register(dto);
+  async register(
+    @Body() dto: RegisterDto,
+    @Headers('user-agent') userAgent?: string,
+    @Ip() ipAddress?: string,
+  ): Promise<AuthResponseDto> {
+    return this.authService.register(dto, { userAgent, ipAddress });
   }
 
   @Public()
@@ -36,8 +56,12 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Authenticate an existing user and return access token' })
   @ApiOkResponse({ type: AuthResponseDto })
-  async login(@Body() dto: LoginDto): Promise<AuthResponseDto> {
-    return this.authService.login(dto);
+  async login(
+    @Body() dto: LoginDto,
+    @Headers('user-agent') userAgent?: string,
+    @Ip() ipAddress?: string,
+  ): Promise<AuthResponseDto> {
+    return this.authService.login(dto, { userAgent, ipAddress });
   }
 
   @Public()
@@ -61,8 +85,12 @@ export class AuthController {
     summary: 'Sign in or sign up with a verified Google OAuth 2.0 token and return JWT session',
   })
   @ApiOkResponse({ type: AuthResponseDto })
-  async googleAuth(@Body() dto: GoogleAuthDto): Promise<AuthResponseDto> {
-    return this.authService.googleAuthenticate(dto);
+  async googleAuth(
+    @Body() dto: GoogleAuthDto,
+    @Headers('user-agent') userAgent?: string,
+    @Ip() ipAddress?: string,
+  ): Promise<AuthResponseDto> {
+    return this.authService.googleAuthenticate(dto, { userAgent, ipAddress });
   }
 
   @Public()
@@ -117,5 +145,50 @@ export class AuthController {
   @ApiOperation({ summary: 'Change account password after verifying current password' })
   async changePassword(@Param('userId') userId: string, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(userId, dto);
+  }
+
+  @Public()
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Rotate refresh token and issue a fresh JWT access token' })
+  @ApiOkResponse({ type: AuthResponseDto })
+  async refresh(@Body() body: RefreshSessionBodyDto): Promise<AuthResponseDto> {
+    return this.authService.refreshSession(body.refreshToken);
+  }
+
+  @ApiBearerAuth()
+  @Post('logout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Revoke current active session' })
+  async logout(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.logoutSession(user.sub, user.sessionId);
+  }
+
+  @ApiBearerAuth()
+  @Get('sessions')
+  @ApiOperation({ summary: 'List active login sessions for the authenticated user' })
+  async listSessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.listSessions(user.sub);
+  }
+
+  @ApiBearerAuth()
+  @Delete('sessions/:sessionId')
+  @ApiOperation({ summary: 'Revoke a specific active login session' })
+  async revokeSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('sessionId') sessionId: string,
+  ) {
+    return this.authService.revokeSession(user.sub, sessionId);
+  }
+
+  @ApiBearerAuth()
+  @Post('deactivate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Deactivate own account and revoke all active sessions' })
+  async deactivate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body: DeactivateAccountBodyDto,
+  ) {
+    return this.authService.deactivateAccount(user.sub, body?.reason);
   }
 }

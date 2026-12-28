@@ -63,3 +63,117 @@ export function normalizeDurationPlans(raw: unknown): DurationPlan[] {
     .filter((item): item is DurationPlan => Boolean(item));
   return plans.length > 0 ? plans : defaultDurationPlans();
 }
+
+export interface TimeFreezePlan {
+  id: string;
+  label: string;
+  months: number;
+  days: number;
+  priceUsd: number;
+  active: boolean;
+}
+
+export const GUIDER_ITEM_KINDS = [
+  'LEVEL',
+  'QUESTIONS',
+  'THEORY_READ',
+  'FREE_DAY',
+  'REMINDER_EXAM',
+  'FULL_EXAM',
+  'THEORY_DOCUMENT',
+  'ALPHABET',
+  'READING',
+  'GAME',
+  'LEARNING_PATH',
+  'CUSTOM',
+] as const;
+
+export type GuiderItemKind = (typeof GUIDER_ITEM_KINDS)[number];
+
+export interface GuiderScheduleItem {
+  id: string;
+  day: number;
+  kind: GuiderItemKind;
+  title: string;
+  levelNumber?: number;
+  questionId?: string;
+  questionIds?: string[];
+  refId?: string;
+  notes?: string;
+}
+
+export interface GuiderSchedule {
+  planId: string;
+  items: GuiderScheduleItem[];
+}
+
+const GUIDER_KIND_SET = new Set<string>(GUIDER_ITEM_KINDS);
+
+export function normalizeTimeFreezePlan(raw: unknown, index: number): TimeFreezePlan | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const months = Math.max(0, Math.round(Number(row.months) || 0));
+  const days = Math.max(0, Math.round(Number(row.days) || 0));
+  const priceUsd = Math.max(0, Math.round(Number(row.priceUsd) * 100) / 100);
+  if (!Number.isFinite(priceUsd)) return null;
+  if (months < 1 && days < 1) return null;
+  const totalDays = days > 0 ? days : months * 30;
+  return {
+    id: String(row.id ?? `freeze-${index + 1}`).trim() || `freeze-${index + 1}`,
+    label: String(row.label ?? `${totalDays} days`).trim() || `${totalDays} days`,
+    months: months > 0 ? months : Math.max(1, Math.ceil(totalDays / 30)),
+    days: totalDays,
+    priceUsd,
+    active: row.active !== false,
+  };
+}
+
+export function normalizeTimeFreezePlans(raw: unknown): TimeFreezePlan[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map((item, index) => normalizeTimeFreezePlan(item, index))
+    .filter((item): item is TimeFreezePlan => Boolean(item));
+}
+
+export function normalizeGuiderScheduleItem(raw: unknown, index: number): GuiderScheduleItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  const kindRaw = String(row.kind ?? 'CUSTOM').toUpperCase();
+  const kind = (GUIDER_KIND_SET.has(kindRaw) ? kindRaw : 'CUSTOM') as GuiderItemKind;
+  const day = Math.max(1, Math.round(Number(row.day) || index + 1));
+  const title = String(row.title ?? '').trim() || kind.replace(/_/g, ' ');
+  const levelNumber = Number(row.levelNumber);
+  const questionIds = Array.isArray(row.questionIds)
+    ? row.questionIds.map((id) => String(id ?? '').trim()).filter(Boolean)
+    : [];
+  const questionId = String(row.questionId ?? '').trim() || questionIds[0] || undefined;
+  if (questionId && !questionIds.includes(questionId)) questionIds.unshift(questionId);
+  return {
+    id: String(row.id ?? `guide-${index + 1}`).trim() || `guide-${index + 1}`,
+    day,
+    kind,
+    title,
+    levelNumber: Number.isFinite(levelNumber) && levelNumber > 0 ? Math.round(levelNumber) : undefined,
+    questionId,
+    questionIds: questionIds.length > 0 ? questionIds : undefined,
+    refId: String(row.refId ?? '').trim() || undefined,
+    notes: String(row.notes ?? '').trim() || undefined,
+  };
+}
+
+export function normalizeGuiderSchedules(raw: unknown): GuiderSchedule[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map((item, index) => {
+      if (!item || typeof item !== 'object') return null;
+      const row = item as Record<string, unknown>;
+      const planId = String(row.planId ?? '').trim();
+      if (!planId) return null;
+      const items = (Array.isArray(row.items) ? row.items : [])
+        .map((entry, itemIndex) => normalizeGuiderScheduleItem(entry, itemIndex))
+        .filter((entry): entry is GuiderScheduleItem => Boolean(entry))
+        .sort((a, b) => a.day - b.day || a.id.localeCompare(b.id));
+      return { planId: planId || `plan-${index + 1}`, items };
+    })
+    .filter((item): item is GuiderSchedule => Boolean(item));
+}

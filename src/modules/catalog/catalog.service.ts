@@ -67,6 +67,31 @@ export class CatalogService {
     return this.catalogRepository.recordCourseTime(payload);
   }
 
+  listSiteActivity(userId: string, dayKey?: string) {
+    return this.catalogRepository.listSiteActivity(userId, dayKey);
+  }
+
+  recordSiteActivity(payload: {
+    userId: string;
+    action: 'enter' | 'heartbeat' | 'leave' | 'page' | 'question' | 'login';
+    dayKey?: string;
+    path?: string;
+    title?: string;
+    section?: string;
+    login?: boolean;
+    question?: {
+      questionId: string;
+      prompt?: string;
+      subCategoryId?: string;
+      levelNumber?: number;
+      timeMs: number;
+      correct?: boolean;
+      source?: string;
+    };
+  }) {
+    return this.catalogRepository.recordSiteActivity(payload);
+  }
+
   async saveUserStartedCourse(payload: {
     userId: string;
     subCategoryId: string;
@@ -89,6 +114,54 @@ export class CatalogService {
 
   async listPublishedLearningPaths(subCategoryIds?: string[]) {
     return this.catalogRepository.findPublishedLearningPaths(subCategoryIds);
+  }
+
+  async getPublishedPublicExamPaper(id: string) {
+    return this.catalogRepository.findPublishedPublicExamPaper(id);
+  }
+
+  async listPublishedTeacherExamPapers(subCategoryId?: string) {
+    return this.catalogRepository.listPublishedTeacherExamPapers(subCategoryId);
+  }
+
+  listExploreMenu(publishedOnly = true) {
+    return this.catalogRepository.listExploreMenu(publishedOnly);
+  }
+
+  getExplorePage(path: string) {
+    return this.catalogRepository.getExplorePage(path);
+  }
+
+  saveExploreMenuItem(payload: {
+    id?: string;
+    parentId?: string | null;
+    label: string;
+    path: string;
+    filterType?: string;
+    filterValue?: string;
+    displayOrder?: number;
+    status?: string;
+    showOnHome?: boolean;
+  }) {
+    return this.catalogRepository.saveExploreMenuItem(payload);
+  }
+
+  deleteExploreMenuItem(id: string) {
+    return this.catalogRepository.deleteExploreMenuItem(id);
+  }
+
+  async listLearningPathSkips(userId: string, subCategoryId?: string) {
+    return this.catalogRepository.listLearningPathSkips(userId, subCategoryId);
+  }
+
+  async saveLearningPathSkip(payload: {
+    userId: string;
+    subCategoryId: string;
+    nodeId: string;
+    paperId: string;
+    scorePercent: number;
+  }) {
+    return this.catalogRepository.saveLearningPathSkip(payload);
   }
 
   async listPublishedLearningPathOrganizers() {
@@ -120,6 +193,7 @@ export class CatalogService {
     practiceId: string;
     completedCharacterIds?: string[];
     xpEarned?: number;
+    reset?: boolean;
   }) {
     return this.catalogRepository.upsertUserAlphabetProgress(payload);
   }
@@ -139,8 +213,34 @@ export class CatalogService {
     return this.catalogRepository.upsertUserReadingProgress(payload);
   }
 
-  async listAllTheoryLessons() {
-    return this.catalogRepository.findAllTheoryLessons();
+  async listAllTheoryLessons(userId?: string) {
+    return this.catalogRepository.findAllTheoryLessons(userId ?? '');
+  }
+
+  listTheoryReaderStates(userId: string, theoryId?: string) {
+    return this.catalogRepository.listTheoryReaderStates(userId, theoryId ?? '');
+  }
+
+  saveTheoryReaderState(payload: {
+    userId: string;
+    theoryId: string;
+    highlights?: Array<{
+      id: string;
+      quote: string;
+      prefix?: string;
+      suffix?: string;
+      color: string;
+      comment?: string;
+      createdAt?: string;
+    }>;
+    notes?: Array<{ id: string; text: string; quote?: string; createdAt?: string }>;
+    rememberItems?: Array<{ id: string; text: string; createdAt?: string }>;
+    bookmarked?: boolean;
+    markedRead?: boolean;
+    fontSize?: number;
+    scrollTop?: number;
+  }) {
+    return this.catalogRepository.saveTheoryReaderState(payload);
   }
 
   async listPublishedVocabularyBanks(categoryId?: string, subCategoryId?: string) {

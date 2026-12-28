@@ -10,7 +10,7 @@ export class AuthUserDto {
   @ApiProperty()
   displayName!: string;
 
-  @ApiProperty({ enum: ['STUDENT', 'ADMIN', 'CONTENT_EDITOR'] })
+  @ApiProperty({ enum: ['STUDENT', 'TEACHER', 'ADMIN', 'CONTENT_EDITOR', 'REVIEWER'] })
   role!: string;
 
   @ApiProperty()
@@ -24,9 +24,23 @@ export class AuthResponseDto {
   @ApiProperty()
   accessToken!: string;
 
+  @ApiPropertyOptional()
+  refreshToken?: string;
+
+  @ApiPropertyOptional()
+  sessionId?: string;
+
   @ApiProperty({ type: AuthUserDto })
   user!: AuthUserDto;
 
   @ApiPropertyOptional()
   isNewUser?: boolean;
+
+  @ApiPropertyOptional()
+  needsTeacherSetup?: boolean;
+}
+
+export class RefreshTokenDto {
+  @ApiProperty()
+  refreshToken!: string;
 }

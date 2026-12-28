@@ -9,6 +9,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -326,6 +327,11 @@ export class CreateTheoryDto {
   @IsString()
   category?: string;
 
+  @ApiPropertyOptional({ example: 'JP' })
+  @IsOptional()
+  @IsString()
+  countryCode?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -345,6 +351,18 @@ export class CreateTheoryDto {
   @IsOptional()
   @IsString()
   subCategoryTitle?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  levelNumber?: number;
+
+  @ApiPropertyOptional({ example: 'Level 1' })
+  @IsOptional()
+  @IsString()
+  levelTitle?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -428,6 +446,7 @@ export class SaveExamLevelDto {
   @MinLength(1)
   levelTitle!: string;
 
+
   @ApiPropertyOptional({ example: 15 })
   @IsOptional()
   @IsInt()
@@ -442,6 +461,159 @@ export class SaveExamLevelDto {
   @IsOptional()
   @IsString()
   status?: string;
+}
+
+export class SavePublicExamPaperDto {
+  @ApiProperty({ example: 'LEVEL', enum: ['LEVEL', 'MOCK', 'FULL'] })
+  @IsIn(['LEVEL', 'MOCK', 'FULL'])
+  examKind!: 'LEVEL' | 'MOCK' | 'FULL';
+
+  @ApiProperty({
+    example: 'VOCABULARY',
+    enum: ['VOCABULARY', 'GRAMMAR', 'READING', 'LISTENING', 'SPOKEN', 'MCQ', 'WRITING'],
+  })
+  @IsIn(['VOCABULARY', 'GRAMMAR', 'READING', 'LISTENING', 'SPOKEN', 'MCQ', 'WRITING'])
+  paperType!: 'VOCABULARY' | 'GRAMMAR' | 'READING' | 'LISTENING' | 'SPOKEN' | 'MCQ' | 'WRITING';
+
+  @ApiProperty({ example: 'JP' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(8)
+  countryCode!: string;
+
+  @ApiProperty({ example: '6b2af10367b739be53e57de8' })
+  @IsString()
+  @MinLength(1)
+  categoryId!: string;
+
+  @ApiPropertyOptional({ example: 'SSW (Specified Skilled Worker / 特定技能)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  categoryTitle?: string;
+
+  @ApiProperty({ example: 'sub-1797976543148' })
+  @IsString()
+  @MinLength(1)
+  subCategoryId!: string;
+
+  @ApiPropertyOptional({ example: 'Logistics Warehouse' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  subCategoryTitle?: string;
+
+  @ApiProperty({ example: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  paperNumber!: number;
+
+  @ApiPropertyOptional({ example: 'Paper 1' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @ApiPropertyOptional({ example: 'Answer every question. Choose one answer for each MCQ.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  instructions?: string;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(300)
+  durationMinutes?: number;
+
+  @ApiPropertyOptional({ example: 60 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  passingScore?: number;
+
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  xpReward?: number;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED', enum: ['DRAFT', 'PUBLISHED'] })
+  @IsOptional()
+  @IsIn(['DRAFT', 'PUBLISHED'])
+  status?: 'DRAFT' | 'PUBLISHED';
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  shuffleQuestions?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  showAnswersAfterSubmit?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsArray()
+  questions?: Array<Record<string, unknown>>;
+}
+
+export class SaveCourseContentDto {
+  @ApiProperty({ example: 'JP' })
+  @IsString()
+  @MinLength(2)
+  @MaxLength(8)
+  countryCode!: string;
+
+  @ApiProperty({ example: '6b2af10367b739be53e57de8' })
+  @IsString()
+  @MinLength(1)
+  categoryId!: string;
+
+  @ApiPropertyOptional({ example: 'SSW (Specified Skilled Worker / 特定技能)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  categoryTitle?: string;
+
+  @ApiProperty({ example: 'sub-1797976543148' })
+  @IsString()
+  @MinLength(1)
+  subCategoryId!: string;
+
+  @ApiPropertyOptional({ example: 'Logistics Warehouse' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  subCategoryTitle?: string;
+
+  @ApiPropertyOptional({ example: 'Logistics Warehouse Course Content' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @ApiPropertyOptional({ example: 'This course teaches warehouse safety, picking, and packing.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  introduction?: string;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED', enum: ['DRAFT', 'PUBLISHED'] })
+  @IsOptional()
+  @IsIn(['DRAFT', 'PUBLISHED'])
+  status?: 'DRAFT' | 'PUBLISHED';
+
+  @ApiProperty()
+  @IsArray()
+  sections!: Array<Record<string, unknown>>;
 }
 
 export class SaveQuestionTheoryDto {
@@ -1574,6 +1746,108 @@ export class CourseDurationPlanDto {
   active?: boolean;
 }
 
+export class TimeFreezePlanDto {
+  @ApiProperty({ example: 'freeze-30' })
+  @IsString()
+  id!: string;
+
+  @ApiProperty({ example: '30 days Time Freeze' })
+  @IsString()
+  label!: string;
+
+  @ApiProperty({ example: 1 })
+  @IsInt()
+  @Min(0)
+  months!: number;
+
+  @ApiProperty({ example: 30 })
+  @IsInt()
+  @Min(0)
+  days!: number;
+
+  @ApiProperty({ example: 29.9 })
+  @IsNumber()
+  @Min(0)
+  priceUsd!: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export class GuiderScheduleItemDto {
+  @ApiProperty({ example: 'guide-1' })
+  @IsString()
+  id!: string;
+
+  @ApiProperty({ example: 1 })
+  @IsInt()
+  @Min(1)
+  day!: number;
+
+  @ApiProperty({ example: 'LEVEL' })
+  @IsString()
+  @IsIn([
+    'LEVEL',
+    'QUESTIONS',
+    'THEORY_READ',
+    'FREE_DAY',
+    'REMINDER_EXAM',
+    'FULL_EXAM',
+    'THEORY_DOCUMENT',
+    'ALPHABET',
+    'READING',
+    'GAME',
+    'LEARNING_PATH',
+    'CUSTOM',
+  ])
+  kind!: string;
+
+  @ApiProperty({ example: 'Level 1' })
+  @IsString()
+  title!: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  levelNumber?: number;
+
+  @ApiPropertyOptional({ example: 'q-1' })
+  @IsOptional()
+  @IsString()
+  questionId?: string;
+
+  @ApiPropertyOptional({ example: ['q-1', 'q-2'] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  questionIds?: string[];
+
+  @ApiPropertyOptional({ example: 'theory-1' })
+  @IsOptional()
+  @IsString()
+  refId?: string;
+
+  @ApiPropertyOptional({ example: 'Read the theory before the questions.' })
+  @IsOptional()
+  @IsString()
+  notes?: string;
+}
+
+export class GuiderScheduleDto {
+  @ApiProperty({ example: 'standard-12' })
+  @IsString()
+  planId!: string;
+
+  @ApiProperty({ type: [GuiderScheduleItemDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GuiderScheduleItemDto)
+  items!: GuiderScheduleItemDto[];
+}
+
 export class SaveCourseDurationDto {
   @ApiProperty({ example: 'sub-1' })
   @IsString()
@@ -1599,6 +1873,20 @@ export class SaveCourseDurationDto {
   @ValidateNested({ each: true })
   @Type(() => CourseDurationPlanDto)
   plans!: CourseDurationPlanDto[];
+
+  @ApiPropertyOptional({ type: [TimeFreezePlanDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TimeFreezePlanDto)
+  timeFreezePlans?: TimeFreezePlanDto[];
+
+  @ApiPropertyOptional({ type: [GuiderScheduleDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => GuiderScheduleDto)
+  guiderSchedules?: GuiderScheduleDto[];
 }
 
 export class SaveSystemSettingsDto {
@@ -1740,6 +2028,87 @@ export class SaveSocialConfigDto {
   @ValidateNested({ each: true })
   @Type(() => SocialPostItemDto)
   posts!: SocialPostItemDto[];
+}
+
+export class SaveExamJsonDrivePathDto {
+  @ApiProperty({ example: 'C:\\Users\\sahan\\Google Drive\\Knowmili Exams' })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  drivePath!: string;
+}
+
+export class SaveExamJsonFileDto {
+  @ApiPropertyOptional({ example: 'C:\\Users\\sahan\\Google Drive\\Knowmili Exams' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  drivePath?: string;
+
+  @ApiProperty({ example: 'SSW_Logistics_Warehouse_Unit01_Level01.json' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(180)
+  fileName!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MinLength(2)
+  jsonText!: string;
+}
+
+export class SaveExploreMenuItemDto {
+  @ApiPropertyOptional({ example: 'explore-japanese' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  id?: string;
+
+  @ApiPropertyOptional({ example: 'explore-languages' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  parentId?: string | null;
+
+  @ApiProperty({ example: 'Japanese' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(120)
+  label!: string;
+
+  @ApiProperty({ example: '/explore/exam-practice/languages/japanese' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(240)
+  path!: string;
+
+  @ApiPropertyOptional({ example: 'KEYWORD' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  filterType?: string;
+
+  @ApiPropertyOptional({ example: 'Japanese' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  filterValue?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  displayOrder?: number;
+
+  @ApiPropertyOptional({ example: 'PUBLISHED' })
+  @IsOptional()
+  @IsIn(['PUBLISHED', 'DRAFT'])
+  status?: 'PUBLISHED' | 'DRAFT';
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  showOnHome?: boolean;
 }
 
 export class RemoveSystemUserDto {

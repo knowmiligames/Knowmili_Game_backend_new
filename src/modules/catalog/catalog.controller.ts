@@ -18,7 +18,10 @@ import {
   SaveCourseBookmarkDto,
   SaveShopProductsDto,
   SaveMarketingAdsDto,
+  SaveLearningPathSkipDto,
+  SaveTheoryReaderDto,
   CourseTimeEventDto,
+  SiteActivityEventDto,
   SwitchUserSubscriptionPlanDto,
   UpdateDailyGoalDto,
   UpdateLeaderboardOptInDto,
@@ -109,6 +112,22 @@ export class CatalogController {
   @ApiOperation({ summary: 'Start, beat, or stop the clock for a course visit' })
   recordCourseTime(@Body() body: CourseTimeEventDto) {
     return this.catalogService.recordCourseTime(body);
+  }
+
+  @Public()
+  @Get('site-activity')
+  @ApiOperation({ summary: 'Website timer and daily activity from the first visit day' })
+  @ApiQuery({ name: 'userId', required: true })
+  @ApiQuery({ name: 'dayKey', required: false })
+  listSiteActivity(@Query('userId') userId: string, @Query('dayKey') dayKey?: string) {
+    return this.catalogService.listSiteActivity(userId ?? '', dayKey);
+  }
+
+  @Public()
+  @Post('site-activity')
+  @ApiOperation({ summary: 'Start, beat, change page, or record a question on the website timer' })
+  recordSiteActivity(@Body() body: SiteActivityEventDto) {
+    return this.catalogService.recordSiteActivity(body);
   }
 
   @Public()
@@ -239,6 +258,55 @@ export class CatalogController {
   }
 
   @Public()
+  @Get('public-exam-papers/:id')
+  @ApiOperation({ summary: 'Load one published public exam paper for a skip exam' })
+  async getPublicExamPaper(@Param('id') id: string) {
+    return this.catalogService.getPublishedPublicExamPaper(id);
+  }
+
+  @Public()
+  @Get('teacher-exam-papers')
+  @ApiOperation({ summary: 'List published Full Exam papers issued by teachers' })
+  @ApiQuery({ name: 'subCategoryId', required: false })
+  async listTeacherExamPapers(@Query('subCategoryId') subCategoryId?: string) {
+    return this.catalogService.listPublishedTeacherExamPapers(subCategoryId);
+  }
+
+  @Public()
+  @Get('explore-menu')
+  @ApiOperation({ summary: 'List the published Explore mega-menu tree' })
+  async listExploreMenu() {
+    return this.catalogService.listExploreMenu(true);
+  }
+
+  @Public()
+  @Get('explore-page')
+  @ApiOperation({ summary: 'Load one Explore path and the courses filtered for that path' })
+  @ApiQuery({ name: 'path', required: true, example: '/explore/exam-practice/languages/japanese' })
+  async getExplorePage(@Query('path') path: string) {
+    return this.catalogService.getExplorePage(path ?? '/explore');
+  }
+
+  @Public()
+  @Get('learning-path-skips')
+  @ApiOperation({ summary: 'List skip-exam results for a student' })
+  @ApiQuery({ name: 'userId', required: true })
+  @ApiQuery({ name: 'subCategoryId', required: false })
+  async listLearningPathSkips(
+    @Query('userId') userId: string,
+    @Query('subCategoryId') subCategoryId?: string,
+  ) {
+    return this.catalogService.listLearningPathSkips(userId ?? 'guest', subCategoryId);
+  }
+
+  @Public()
+  @Put('learning-path-skips')
+  @ApiOperation({ summary: 'Record a skip-exam score and unlock the next step when the pass mark is met' })
+  async saveLearningPathSkip(@Body() body: SaveLearningPathSkipDto) {
+    return this.catalogService.saveLearningPathSkip(body);
+  }
+
+  @Public()
   @Get('countries')
   @ApiOperation({ summary: 'List published destination countries and their lock state' })
   async listCountries() {
@@ -298,8 +366,25 @@ export class CatalogController {
   @Public()
   @Get('theory')
   @ApiOperation({ summary: 'List available theory lessons and question theory guides' })
-  async listTheoryLessons() {
-    return this.catalogService.listAllTheoryLessons();
+  @ApiQuery({ name: 'userId', required: false })
+  async listTheoryLessons(@Query('userId') userId?: string) {
+    return this.catalogService.listAllTheoryLessons(userId);
+  }
+
+  @Public()
+  @Get('theory-reader')
+  @ApiOperation({ summary: 'Saved highlights, comments, and remember notes for theory chapters' })
+  @ApiQuery({ name: 'userId', required: true })
+  @ApiQuery({ name: 'theoryId', required: false })
+  listTheoryReader(@Query('userId') userId: string, @Query('theoryId') theoryId?: string) {
+    return this.catalogService.listTheoryReaderStates(userId ?? '', theoryId);
+  }
+
+  @Public()
+  @Put('theory-reader')
+  @ApiOperation({ summary: 'Save theory highlights, comments, remember notes, and reading position' })
+  saveTheoryReader(@Body() body: SaveTheoryReaderDto) {
+    return this.catalogService.saveTheoryReaderState(body);
   }
 
   @Public()

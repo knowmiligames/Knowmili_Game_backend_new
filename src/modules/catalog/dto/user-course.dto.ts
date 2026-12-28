@@ -10,6 +10,7 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -182,8 +183,8 @@ export class SaveCourseBookmarkDto {
   courseId!: string;
 
   @ApiProperty({ example: 'subcategory' })
-  @IsIn(['category', 'subcategory', 'course', 'alphabet'])
-  kind!: 'category' | 'subcategory' | 'course' | 'alphabet';
+  @IsIn(['category', 'subcategory', 'course', 'alphabet', 'theory'])
+  kind!: 'category' | 'subcategory' | 'course' | 'alphabet' | 'theory';
 
   @ApiProperty({ example: 'Japanese Language N5' })
   @IsString()
@@ -209,8 +210,8 @@ export class RemoveCourseBookmarkDto {
   courseId!: string;
 
   @ApiProperty({ example: 'subcategory' })
-  @IsIn(['category', 'subcategory', 'course', 'alphabet'])
-  kind!: 'category' | 'subcategory' | 'course' | 'alphabet';
+  @IsIn(['category', 'subcategory', 'course', 'alphabet', 'theory'])
+  kind!: 'category' | 'subcategory' | 'course' | 'alphabet' | 'theory';
 }
 
 export class ClaimDailyGemGiftDto {
@@ -221,6 +222,92 @@ export class ClaimDailyGemGiftDto {
   @ApiProperty({ example: 'sub-1796355936699' })
   @IsString()
   subCategoryId!: string;
+}
+
+export class SiteActivityQuestionDto {
+  @ApiProperty({ example: 'q-1' })
+  @IsString()
+  questionId!: string;
+
+  @ApiPropertyOptional({ example: 'Which character is あ?' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  prompt?: string;
+
+  @ApiPropertyOptional({ example: 'sub-1' })
+  @IsOptional()
+  @IsString()
+  subCategoryId?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  levelNumber?: number;
+
+  @ApiProperty({ example: 12000 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  timeMs!: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  correct?: boolean;
+
+  @ApiPropertyOptional({ example: 'course-exam' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  source?: string;
+}
+
+export class SiteActivityEventDto {
+  @ApiProperty({ example: '6b1122f7727cebbf81b6d80a' })
+  @IsString()
+  userId!: string;
+
+  @ApiProperty({ example: 'heartbeat' })
+  @IsString()
+  @IsIn(['enter', 'heartbeat', 'leave', 'page', 'question', 'login'])
+  action!: 'enter' | 'heartbeat' | 'leave' | 'page' | 'question' | 'login';
+
+  @ApiPropertyOptional({ example: '2026-12-27' })
+  @IsOptional()
+  @IsString()
+  dayKey?: string;
+
+  @ApiPropertyOptional({ example: '/courses' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  path?: string;
+
+  @ApiPropertyOptional({ example: 'Courses' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  title?: string;
+
+  @ApiPropertyOptional({ example: 'Courses' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  section?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  login?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SiteActivityQuestionDto)
+  question?: SiteActivityQuestionDto;
 }
 
 export class CourseTimeEventDto {
@@ -267,6 +354,11 @@ export class UpsertAlphabetProgressDto {
   @IsInt()
   @Min(0)
   xpEarned?: number;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  reset?: boolean;
 }
 
 export class UpsertReadingProgressDto {
@@ -571,4 +663,162 @@ export class SaveMarketingAdsDto {
   @ValidateNested({ each: true })
   @Type(() => MarketingAdItemDto)
   ads!: MarketingAdItemDto[];
+}
+
+export class SaveLearningPathSkipDto {
+  @ApiProperty()
+  @IsString()
+  userId!: string;
+
+  @ApiProperty()
+  @IsString()
+  subCategoryId!: string;
+
+  @ApiProperty()
+  @IsString()
+  nodeId!: string;
+
+  @ApiProperty()
+  @IsString()
+  paperId!: string;
+
+  @ApiProperty({ example: 80 })
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  scorePercent!: number;
+}
+
+export class TheoryReaderHighlightDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(80)
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MaxLength(2000)
+  quote!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  prefix?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  suffix?: string;
+
+  @ApiProperty({ example: 'yellow' })
+  @IsString()
+  @IsIn(['yellow', 'green', 'pink', 'blue'])
+  color!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  createdAt?: string;
+}
+
+export class TheoryReaderNoteDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(80)
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MaxLength(4000)
+  text!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  quote?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  createdAt?: string;
+}
+
+export class TheoryReaderRememberDto {
+  @ApiProperty()
+  @IsString()
+  @MaxLength(80)
+  id!: string;
+
+  @ApiProperty()
+  @IsString()
+  @MaxLength(2000)
+  text!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  createdAt?: string;
+}
+
+export class SaveTheoryReaderDto {
+  @ApiProperty()
+  @IsString()
+  userId!: string;
+
+  @ApiProperty()
+  @IsString()
+  theoryId!: string;
+
+  @ApiPropertyOptional({ type: [TheoryReaderHighlightDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TheoryReaderHighlightDto)
+  highlights?: TheoryReaderHighlightDto[];
+
+  @ApiPropertyOptional({ type: [TheoryReaderNoteDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TheoryReaderNoteDto)
+  notes?: TheoryReaderNoteDto[];
+
+  @ApiPropertyOptional({ type: [TheoryReaderRememberDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TheoryReaderRememberDto)
+  rememberItems?: TheoryReaderRememberDto[];
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  bookmarked?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  markedRead?: boolean;
+
+  @ApiPropertyOptional({ example: 16 })
+  @IsOptional()
+  @IsInt()
+  @Min(13)
+  @Max(24)
+  fontSize?: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  scrollTop?: number;
 }
