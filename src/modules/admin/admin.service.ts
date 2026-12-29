@@ -204,6 +204,26 @@ export class AdminService {
     return this.adminRepository.deletePublicExamPaper(id);
   }
 
+  listPublicExamMerges() {
+    return this.adminRepository.listPublicExamMerges();
+  }
+
+  savePublicExamMerge(dto: Record<string, unknown>) {
+    return this.adminRepository.savePublicExamMerge(dto);
+  }
+
+  deletePublicExamMerge(id: string) {
+    return this.adminRepository.deletePublicExamMerge(id);
+  }
+
+  getPracticeConfig() {
+    return this.adminRepository.getPracticeConfig();
+  }
+
+  savePracticeConfig(dto: Record<string, unknown>) {
+    return this.adminRepository.savePracticeConfig(dto);
+  }
+
   getCourseContent(countryCode?: string, categoryId?: string, subCategoryId?: string) {
     return this.adminRepository.getCourseContent(countryCode, categoryId, subCategoryId);
   }
@@ -246,6 +266,26 @@ export class AdminService {
 
   listLearningPaths() {
     return this.adminRepository.listLearningPaths();
+  }
+
+  listGameIcons() {
+    return this.adminRepository.listGameIcons();
+  }
+
+  saveGameIcon(gameId: string, iconDataUrl: string) {
+    return this.adminRepository.saveGameIcon(gameId, iconDataUrl);
+  }
+
+  deleteGameIcon(gameId: string) {
+    return this.adminRepository.deleteGameIcon(gameId);
+  }
+
+  listGameComingSoon() {
+    return this.adminRepository.listGameComingSoon();
+  }
+
+  setGameComingSoon(gameId: string, locked: boolean) {
+    return this.adminRepository.setGameComingSoon(gameId, locked);
   }
 
   saveLearningPath(dto: SaveLearningPathDto) {

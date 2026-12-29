@@ -95,6 +95,43 @@ export interface AdminOverviewStats {
   }>;
 }
 
+const DEFAULT_DAILY_PRACTICE_REWARDS: Array<{
+  day: number;
+  rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS';
+  amount: number;
+}> = [
+  { day: 1, rewardType: 'GEMS', amount: 20 },
+  { day: 2, rewardType: 'GEMS', amount: 25 },
+  { day: 3, rewardType: 'XP', amount: 30 },
+  { day: 4, rewardType: 'GEMS', amount: 35 },
+  { day: 5, rewardType: 'DIAMONDS', amount: 1 },
+  { day: 6, rewardType: 'HEARTS', amount: 2 },
+  { day: 7, rewardType: 'GEMS', amount: 50 },
+  { day: 8, rewardType: 'XP', amount: 60 },
+  { day: 9, rewardType: 'GEMS', amount: 75 },
+  { day: 10, rewardType: 'DIAMONDS', amount: 5 },
+];
+
+function normalizeDailyPracticeRewards(raw: unknown) {
+  const arr = Array.isArray(raw) ? raw : [];
+  const byDay = new Map<
+    number,
+    { day: number; rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS'; amount: number }
+  >();
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const day = Math.round(Number(rec.day ?? 0));
+    if (day < 1 || day > 10) continue;
+    const rawType = String(rec.rewardType ?? 'GEMS').toUpperCase();
+    const rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS' =
+      rawType === 'DIAMONDS' || rawType === 'XP' || rawType === 'HEARTS' ? rawType : 'GEMS';
+    const amount = Math.max(0, Math.round(Number(rec.amount ?? 0)));
+    byDay.set(day, { day, rewardType, amount });
+  }
+  return DEFAULT_DAILY_PRACTICE_REWARDS.map((def) => byDay.get(def.day) ?? def);
+}
+
 @Injectable()
 export class AdminRepository {
   constructor(
@@ -864,6 +901,197 @@ export class AdminRepository {
     return { deleted: true, id };
   }
 
+  async listPublicExamMerges() {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('admin_public_exam_merges')
+      .find({})
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((doc) => ({
+      id: doc._id.toHexString(),
+      title: String(doc.title ?? ''),
+      description: String(doc.description ?? ''),
+      examKind: String(doc.examKind ?? 'FULL'),
+      countryCode: String(doc.countryCode ?? ''),
+      categoryId: String(doc.categoryId ?? ''),
+      categoryTitle: String(doc.categoryTitle ?? ''),
+      subCategoryId: String(doc.subCategoryId ?? ''),
+      subCategoryTitle: String(doc.subCategoryTitle ?? ''),
+      paperIds: Array.isArray(doc.paperIds) ? doc.paperIds.map(String) : [],
+      status: String(doc.status ?? 'PUBLISHED'),
+      totalQuestions: Number(doc.totalQuestions ?? 0),
+      totalMinutes: Number(doc.totalMinutes ?? 0),
+      updatedAt: doc.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    }));
+  }
+
+  async savePublicExamMerge(dto: Record<string, unknown>) {
+    const title = String(dto.title ?? '').trim();
+    if (!title) {
+      throw new BadRequestException('Merged exam title is required.');
+    }
+    const rawPaperIds = Array.isArray(dto.paperIds) ? dto.paperIds.map(String).filter(Boolean) : [];
+    const paperIds = Array.from(new Set(rawPaperIds));
+    if (paperIds.length === 0) {
+      throw new BadRequestException('Connect at least one exam paper to merge.');
+    }
+
+    const db = await this.mongo.getDb();
+    const validObjIds = paperIds.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+    const papers =
+      validObjIds.length > 0
+        ? await db
+            .collection('admin_public_exam_papers')
+            .find({ _id: { $in: validObjIds } })
+            .toArray()
+        : [];
+    const paperMap = new Map(papers.map((p) => [p._id.toHexString(), p]));
+    let totalQuestions = 0;
+    let totalMinutes = 0;
+    for (const pid of paperIds) {
+      const p = paperMap.get(pid);
+      if (!p) continue;
+      totalQuestions += Array.isArray(p.questions) ? p.questions.length : 0;
+      totalMinutes += Number(p.timeLimitMinutes ?? 0);
+    }
+
+    const now = new Date();
+    const payload = {
+      title,
+      description: String(dto.description ?? '').trim(),
+      examKind: String(dto.examKind ?? 'FULL'),
+      countryCode: String(dto.countryCode ?? ''),
+      categoryId: String(dto.categoryId ?? ''),
+      categoryTitle: String(dto.categoryTitle ?? ''),
+      subCategoryId: String(dto.subCategoryId ?? ''),
+      subCategoryTitle: String(dto.subCategoryTitle ?? ''),
+      paperIds,
+      status: String(dto.status ?? 'PUBLISHED'),
+      totalQuestions,
+      totalMinutes,
+      updatedAt: now,
+    };
+
+    const id = typeof dto.id === 'string' ? dto.id.trim() : '';
+    if (id && ObjectId.isValid(id)) {
+      await db
+        .collection('admin_public_exam_merges')
+        .updateOne({ _id: new ObjectId(id) }, { $set: payload });
+      await this.recordAudit('UPDATE_PUBLIC_EXAM_MERGE', 'PUBLIC_EXAM_MERGE', title);
+      return { id, ...payload, updatedAt: now.toISOString() };
+    }
+
+    const res = await db
+      .collection('admin_public_exam_merges')
+      .insertOne({ ...payload, createdAt: now });
+    await this.recordAudit('CREATE_PUBLIC_EXAM_MERGE', 'PUBLIC_EXAM_MERGE', title);
+    return { id: res.insertedId.toHexString(), ...payload, updatedAt: now.toISOString() };
+  }
+
+  async deletePublicExamMerge(id: string) {
+    if (!ObjectId.isValid(id)) throw new NotFoundException(`Merged exam "${id}" not found`);
+    const db = await this.mongo.getDb();
+    const res = await db.collection('admin_public_exam_merges').deleteOne({ _id: new ObjectId(id) });
+    if (res.deletedCount === 0) {
+      throw new NotFoundException(`Merged exam "${id}" not found`);
+    }
+    await this.recordAudit('DELETE_PUBLIC_EXAM_MERGE', 'PUBLIC_EXAM_MERGE', id);
+    return { deleted: true, id };
+  }
+
+  async getPracticeConfig() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_practice_config').findOne({ key: 'GLOBAL' });
+    return {
+      enabled: doc?.enabled !== false,
+      title: String(doc?.title ?? 'Interactive Practice & Heart Refill'),
+      subtitle: String(
+        doc?.subtitle ??
+          'Practice mistakes, review spaced-repetition cards, and earn hearts & gems.',
+      ),
+      enableHeartPractice: doc?.enableHeartPractice !== false,
+      enableMistakesInbox: doc?.enableMistakesInbox !== false,
+      enableSrsReview: doc?.enableSrsReview !== false,
+      questionsPerHeart: Math.max(1, Number(doc?.questionsPerHeart ?? 5)),
+      gemsPerPractice: Math.max(0, Number(doc?.gemsPerPractice ?? 10)),
+      heartCard: {
+        visible: (doc?.heartCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.heartCard as Record<string, unknown> | undefined)?.badge ?? 'FREE +1 HEART'),
+        title: String((doc?.heartCard as Record<string, unknown> | undefined)?.title ?? 'Practice to Earn +1 Heart'),
+        description: String(
+          (doc?.heartCard as Record<string, unknown> | undefined)?.description ??
+            'Fix questions from your Mistakes Inbox to restore +1 Heart!',
+        ),
+        ctaLabel: String((doc?.heartCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Start Heart Practice'),
+      },
+      srsCard: {
+        visible: (doc?.srsCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.srsCard as Record<string, unknown> | undefined)?.badge ?? 'DUE FOR SRS REVIEW'),
+        title: String((doc?.srsCard as Record<string, unknown> | undefined)?.title ?? 'Spaced Repetition (SRS) Session'),
+        description: String(
+          (doc?.srsCard as Record<string, unknown> | undefined)?.description ??
+            'Advance missed questions across Box 1 → Box 2 → Box 3 until permanently Mastered. Includes Sentence Builder, Matching Pairs & Audio!',
+        ),
+        ctaLabel: String((doc?.srsCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Launch SRS Review'),
+      },
+      gemShopCard: {
+        visible: (doc?.gemShopCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.badge ?? 'GEMS AVAILABLE'),
+        title: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.title ?? 'Refill Hearts with Gems'),
+        description: String(
+          (doc?.gemShopCard as Record<string, unknown> | undefined)?.description ??
+            'Instant +1 Heart (100 Gems), Full Refill (350 Gems), or 24-Hour Unlimited Hearts Shield.',
+        ),
+        ctaLabel: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Open Gem Refill Shop'),
+      },
+      customDrills: Array.isArray(doc?.customDrills) ? doc.customDrills : [],
+      practiceQuestions: Array.isArray(doc?.practiceQuestions) ? doc.practiceQuestions : [],
+      updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
+    };
+  }
+
+  async savePracticeConfig(dto: Record<string, unknown>) {
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const customDrills = Array.isArray(dto.customDrills)
+      ? (dto.customDrills as Array<Record<string, unknown>>).map((d, idx) => ({
+          id: String(d.id ?? `drill-${idx + 1}`),
+          title: String(d.title ?? '').trim(),
+          description: String(d.description ?? '').trim(),
+          tag: String(d.tag ?? 'Practice').trim(),
+          targetRoute: String(d.targetRoute ?? '/courses').trim(),
+          xpReward: Math.max(0, Number(d.xpReward ?? 15)),
+          active: d.active !== false,
+        }))
+      : [];
+    const payload = {
+      key: 'GLOBAL',
+      enabled: dto.enabled !== false,
+      title: String(dto.title ?? 'Interactive Practice & Heart Refill').trim(),
+      subtitle: String(
+        dto.subtitle ??
+          'Practice mistakes, review spaced-repetition cards, and earn hearts & gems.',
+      ).trim(),
+      enableHeartPractice: dto.enableHeartPractice !== false,
+      enableMistakesInbox: dto.enableMistakesInbox !== false,
+      enableSrsReview: dto.enableSrsReview !== false,
+      questionsPerHeart: Math.max(1, Number(dto.questionsPerHeart ?? 5)),
+      gemsPerPractice: Math.max(0, Number(dto.gemsPerPractice ?? 10)),
+      heartCard: dto.heartCard ?? undefined,
+      srsCard: dto.srsCard ?? undefined,
+      gemShopCard: dto.gemShopCard ?? undefined,
+      customDrills,
+      practiceQuestions: Array.isArray(dto.practiceQuestions) ? dto.practiceQuestions : [],
+      updatedAt: now,
+    };
+    await db
+      .collection('admin_practice_config')
+      .updateOne({ key: 'GLOBAL' }, { $set: payload }, { upsert: true });
+    await this.recordAudit('UPDATE_PRACTICE_CONFIG', 'PRACTICE_CONFIG', 'User Practice Section');
+    return { ...payload, updatedAt: now.toISOString() };
+  }
+
   async deleteExamLevel(id: string) {
     const db = await this.mongo.getDb();
     const res = await db.collection('admin_exam_levels').deleteOne({ _id: new ObjectId(id) });
@@ -950,7 +1178,14 @@ export class AdminRepository {
       'practice',
       'checkpoint',
     ]);
-    const allowedContentTypes = new Set(['exam_level', 'alphabet', 'reading', 'theory']);
+    const allowedContentTypes = new Set([
+      'exam_level',
+      'alphabet',
+      'reading',
+      'theory',
+      'merged_exam',
+      'game',
+    ]);
     return rawNodes.map((item, idx) => {
       const n = (item ?? {}) as Record<string, unknown>;
       const rawType = String(n.nodeType ?? 'lesson');
@@ -964,7 +1199,11 @@ export class AdminRepository {
             ? 'alphabet'
             : n.theoryId
               ? 'theory'
-              : 'exam_level';
+              : n.mergedExamId
+                ? 'merged_exam'
+                : n.gameId
+                  ? 'game'
+                  : 'exam_level';
       return {
         id: String(n.id ?? `node-${idx + 1}`),
         levelNumber: Math.max(1, Number(n.levelNumber) || idx + 1),
@@ -987,6 +1226,10 @@ export class AdminRepository {
         readingPracticeTitle: n.readingPracticeTitle ? String(n.readingPracticeTitle) : undefined,
         theoryId: n.theoryId ? String(n.theoryId) : undefined,
         theoryTitle: n.theoryTitle ? String(n.theoryTitle) : undefined,
+        mergedExamId: n.mergedExamId ? String(n.mergedExamId) : undefined,
+        mergedExamTitle: n.mergedExamTitle ? String(n.mergedExamTitle) : undefined,
+        gameId: n.gameId ? String(n.gameId) : undefined,
+        gameTitle: n.gameTitle ? String(n.gameTitle) : undefined,
         xp: Math.max(5, Number(n.xp) || 15),
         nodeColor: String(n.nodeColor || fallbackColor || '#58CC02'),
         offsetPx: Number.isFinite(Number(n.offsetPx)) ? Number(n.offsetPx) : 0,
@@ -1014,6 +1257,62 @@ export class AdminRepository {
       nodeIcon: skip.nodeIcon ? String(skip.nodeIcon) : 'target',
       offsetPx: Number.isFinite(Number(skip.offsetPx)) ? Number(skip.offsetPx) : 72,
     };
+  }
+
+  async listGameIcons() {
+    const db = await this.mongo.getDb();
+    const docs = await db.collection('admin_game_icons').find({}).toArray();
+    const icons: Record<string, string> = {};
+    for (const d of docs) {
+      if (d.gameId && d.iconDataUrl) {
+        icons[String(d.gameId)] = String(d.iconDataUrl);
+      }
+    }
+    return { icons };
+  }
+
+  async saveGameIcon(gameId: string, iconDataUrl: string) {
+    const db = await this.mongo.getDb();
+    const cleanId = String(gameId ?? '').trim();
+    if (!cleanId || !iconDataUrl.startsWith('data:image/')) {
+      return { ok: false };
+    }
+    await db.collection('admin_game_icons').updateOne(
+      { gameId: cleanId },
+      { $set: { gameId: cleanId, iconDataUrl, updatedAt: new Date() } },
+      { upsert: true },
+    );
+    return { ok: true, gameId: cleanId, iconDataUrl };
+  }
+
+  async deleteGameIcon(gameId: string) {
+    const db = await this.mongo.getDb();
+    await db.collection('admin_game_icons').deleteOne({ gameId: String(gameId ?? '').trim() });
+    return { ok: true };
+  }
+
+  async listGameComingSoon() {
+    const db = await this.mongo.getDb();
+    const docs = await db.collection('admin_game_coming_soon').find({}).toArray();
+    const comingSoon: Record<string, boolean> = {};
+    for (const d of docs) {
+      if (d.gameId) {
+        comingSoon[String(d.gameId)] = Boolean(d.locked);
+      }
+    }
+    return { comingSoon };
+  }
+
+  async setGameComingSoon(gameId: string, locked: boolean) {
+    const db = await this.mongo.getDb();
+    const cleanId = String(gameId ?? '').trim();
+    if (!cleanId) return { ok: false };
+    await db.collection('admin_game_coming_soon').updateOne(
+      { gameId: cleanId },
+      { $set: { gameId: cleanId, locked, updatedAt: new Date() } },
+      { upsert: true },
+    );
+    return { ok: true, gameId: cleanId, locked };
   }
 
   async listLearningPaths() {
@@ -2580,6 +2879,7 @@ export class AdminRepository {
       dailyGemGiftEnabled: doc?.dailyGemGiftEnabled !== false,
       dailyGemGiftAmount: Math.max(0, Number(doc?.dailyGemGiftAmount ?? 20)),
       heartsOnLevelComplete: Math.max(0, Number(doc?.heartsOnLevelComplete ?? 4)),
+      dailyPracticeRewards: normalizeDailyPracticeRewards(doc?.dailyPracticeRewards),
       updatedAt: doc?.updatedAt ? new Date(doc.updatedAt as string | Date).toISOString() : '',
     };
   }
@@ -2640,6 +2940,10 @@ export class AdminRepository {
         0,
         Number(dto.heartsOnLevelComplete ?? current.heartsOnLevelComplete),
       ),
+      dailyPracticeRewards:
+        dto.dailyPracticeRewards !== undefined
+          ? normalizeDailyPracticeRewards(dto.dailyPracticeRewards)
+          : current.dailyPracticeRewards,
       updatedAt: now,
     };
 

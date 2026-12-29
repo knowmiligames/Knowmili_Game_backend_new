@@ -53,6 +53,22 @@ export class CatalogService {
     return this.catalogRepository.claimDailyGemGift(userId, subCategoryId);
   }
 
+  getDailyPracticeRewards(userId: string) {
+    return this.catalogRepository.getDailyPracticeRewards(userId);
+  }
+
+  claimDailyPracticeReward(userId: string, subCategoryId: string) {
+    return this.catalogRepository.claimDailyPracticeReward(userId, subCategoryId);
+  }
+
+  dismissDailyPracticeReward(userId: string, subCategoryId: string) {
+    return this.catalogRepository.dismissDailyPracticeReward(userId, subCategoryId);
+  }
+
+  getPracticeConfig() {
+    return this.catalogRepository.getPracticeConfig();
+  }
+
   listCourseTime(userId: string, dayKey?: string) {
     return this.catalogRepository.listCourseTime(userId, dayKey);
   }

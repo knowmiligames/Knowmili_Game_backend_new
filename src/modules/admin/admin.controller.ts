@@ -294,6 +294,41 @@ export class AdminController {
   }
 
   @Public()
+  @Get('public-exam-merges')
+  @ApiOperation({ summary: 'List merged public exam papers (Exam Merge Order)' })
+  listPublicExamMerges() {
+    return this.adminService.listPublicExamMerges();
+  }
+
+  @Public()
+  @Post('public-exam-merges')
+  @ApiOperation({ summary: 'Create or update a merged public exam paper' })
+  savePublicExamMerge(@Body() dto: Record<string, unknown>) {
+    return this.adminService.savePublicExamMerge(dto);
+  }
+
+  @Public()
+  @Delete('public-exam-merges/:id')
+  @ApiOperation({ summary: 'Delete a merged public exam paper' })
+  deletePublicExamMerge(@Param('id') id: string) {
+    return this.adminService.deletePublicExamMerge(id);
+  }
+
+  @Public()
+  @Get('practice-config')
+  @ApiOperation({ summary: 'Get User Dashboard Practice section configuration' })
+  getPracticeConfig() {
+    return this.adminService.getPracticeConfig();
+  }
+
+  @Public()
+  @Put('practice-config')
+  @ApiOperation({ summary: 'Save User Dashboard Practice section configuration' })
+  savePracticeConfig(@Body() dto: Record<string, unknown>) {
+    return this.adminService.savePracticeConfig(dto);
+  }
+
+  @Public()
   @Get('explore-menu')
   @ApiOperation({ summary: 'List every Explore menu item for admin editing' })
   listExploreMenu() {
@@ -407,6 +442,41 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete a learning path or template' })
   deleteLearningPath(@Param('id') id: string) {
     return this.adminService.deleteLearningPath(id);
+  }
+
+  @Public()
+  @Get('game-icons')
+  @ApiOperation({ summary: 'List custom game icons' })
+  listGameIcons() {
+    return this.adminService.listGameIcons();
+  }
+
+  @Public()
+  @Put('game-icons/:gameId')
+  @ApiOperation({ summary: 'Save custom icon image for a game' })
+  saveGameIcon(@Param('gameId') gameId: string, @Body() body: { iconDataUrl?: string }) {
+    return this.adminService.saveGameIcon(gameId, String(body?.iconDataUrl ?? ''));
+  }
+
+  @Public()
+  @Delete('game-icons/:gameId')
+  @ApiOperation({ summary: 'Reset custom icon image for a game' })
+  deleteGameIcon(@Param('gameId') gameId: string) {
+    return this.adminService.deleteGameIcon(gameId);
+  }
+
+  @Public()
+  @Get('game-coming-soon')
+  @ApiOperation({ summary: 'List coming-soon locked games' })
+  listGameComingSoon() {
+    return this.adminService.listGameComingSoon();
+  }
+
+  @Public()
+  @Put('game-coming-soon/:gameId')
+  @ApiOperation({ summary: 'Set coming-soon lock state for a game' })
+  setGameComingSoon(@Param('gameId') gameId: string, @Body() body: { locked?: boolean }) {
+    return this.adminService.setGameComingSoon(gameId, Boolean(body?.locked));
   }
 
   @Public()
