@@ -38,7 +38,7 @@ export class EmailService {
   async sendVerificationCode(toEmail: string, displayName: string, code: string): Promise<void> {
     const emailEndpoint =
       (process.env.VERCEL_EMAIL_ENDPOINT || '').trim() ||
-      'https://knowmili-game-frontend-new.vercel.app/api/send-email';
+      'https://www.knowmili.com/api/send-email';
 
     try {
       const res = await fetch(emailEndpoint, {
