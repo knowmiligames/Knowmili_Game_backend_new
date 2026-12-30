@@ -1315,6 +1315,219 @@ export class AdminRepository {
     return { ok: true, gameId: cleanId, locked };
   }
 
+  async listDirectMarketing() {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('admin_direct_marketing')
+      .find({})
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((d) => ({
+      ...d,
+      id: d._id.toHexString(),
+    }));
+  }
+
+  async saveDirectMarketing(body: Record<string, unknown>) {
+    const db = await this.mongo.getDb();
+    const id = String(body.id ?? '').trim();
+    const payload = {
+      companyName: String(body.companyName ?? '').trim(),
+      companyLogoUrl: String(body.companyLogoUrl ?? '').trim(),
+      propertiesPageUrl: String(body.propertiesPageUrl ?? '').trim(),
+      tagline: String(body.tagline ?? '').trim(),
+      properties: Array.isArray(body.properties) ? body.properties : [],
+      targetPages: Array.isArray(body.targetPages) ? body.targetPages : [],
+      position: String(body.position ?? 'top'),
+      active: body.active !== false,
+      updatedAt: new Date(),
+    };
+    if (id && ObjectId.isValid(id)) {
+      await db
+        .collection('admin_direct_marketing')
+        .updateOne({ _id: new ObjectId(id) }, { $set: payload });
+      return { ...payload, id };
+    }
+    const res = await db.collection('admin_direct_marketing').insertOne(payload);
+    return { ...payload, id: res.insertedId.toHexString() };
+  }
+
+  async deleteDirectMarketing(id: string) {
+    const db = await this.mongo.getDb();
+    if (ObjectId.isValid(id)) {
+      await db.collection('admin_direct_marketing').deleteOne({ _id: new ObjectId(id) });
+    }
+    return { ok: true };
+  }
+
+  async fetchDirectMarketingProperties(rawUrl: string) {
+    const clean = String(rawUrl ?? '').trim();
+    if (!clean) return { properties: [] };
+    try {
+      const targetUrl = clean.startsWith('http') ? clean : `https://${clean}`;
+      const res = await fetch(targetUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 KnowmiliBot/1.0' },
+      });
+      if (!res.ok) return { properties: [] };
+      const html = await res.text();
+      const base = new URL(targetUrl);
+      const properties: Array<{
+        id: string;
+        title: string;
+        price: string;
+        location: string;
+        imageUrl: string;
+        linkUrl: string;
+      }> = [];
+
+      // Parse anchor blocks containing images or titles
+      const anchorRegex = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+      let match: RegExpExecArray | null;
+      const seen = new Set<string>();
+      while ((match = anchorRegex.exec(html)) !== null && properties.length < 30) {
+        const href = match[1] ?? '';
+        const inner = match[2] ?? '';
+        const imgMatch = /<img\b[^>]*src=["']([^"']+)["'][^>]*>/i.exec(inner);
+        const text = inner.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!imgMatch && text.length < 6) continue;
+        let absLink = targetUrl;
+        try {
+          absLink = new URL(href, base).toString();
+        } catch {
+          continue;
+        }
+        if (seen.has(absLink)) continue;
+        seen.add(absLink);
+        let absImg = '';
+        if (imgMatch?.[1]) {
+          try {
+            absImg = new URL(imgMatch[1], base).toString();
+          } catch {
+            absImg = '';
+          }
+        }
+        const priceMatch = /(¥|￥|\$|USD|JPY)\s?[\d,]+/i.exec(text);
+        properties.push({
+          id: `ext-${properties.length + 1}`,
+          title: (text || 'Property Listing').slice(0, 80),
+          price: priceMatch ? priceMatch[0] : '',
+          location: base.hostname,
+          imageUrl: absImg,
+          linkUrl: absLink,
+        });
+      }
+      return { properties };
+    } catch {
+      return { properties: [] };
+    }
+  }
+
+  async listEmailMarketingSubscribers() {
+    const db = await this.mongo.getDb();
+    const users = await db
+      .collection('users')
+      .find({}, { projection: { email: 1, fullName: 1, name: 1, username: 1, role: 1, createdAt: 1 } })
+      .sort({ createdAt: -1 })
+      .toArray();
+    return users
+      .filter((u) => u.email)
+      .map((u) => ({
+        id: u._id.toHexString(),
+        email: String(u.email),
+        name: String(u.fullName || u.name || u.username || 'User'),
+        role: String(u.role || 'STUDENT'),
+        createdAt: u.createdAt ? new Date(u.createdAt as string | Date).toISOString() : '',
+      }));
+  }
+
+  async listEmailMarketingCampaigns() {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('admin_email_campaigns')
+      .find({})
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((d) => ({ ...d, id: d._id.toHexString() }));
+  }
+
+  async saveEmailMarketingCampaign(body: Record<string, unknown>) {
+    const db = await this.mongo.getDb();
+    const sendNow = Boolean(body.sendNow);
+    const recipients = Array.isArray(body.recipients) ? body.recipients : [];
+    const payload = {
+      subject: String(body.subject ?? '').trim(),
+      body: String(body.body ?? '').trim(),
+      senderEmail: String(body.senderEmail ?? '').trim(),
+      status: sendNow ? 'SENT' : 'DRAFT',
+      sentCount: sendNow ? recipients.length : 0,
+      sentAt: sendNow ? new Date().toISOString() : null,
+      updatedAt: new Date(),
+    };
+    const res = await db.collection('admin_email_campaigns').insertOne(payload);
+    return { ...payload, id: res.insertedId.toHexString() };
+  }
+
+  async deleteEmailMarketingCampaign(id: string) {
+    const db = await this.mongo.getDb();
+    if (ObjectId.isValid(id)) {
+      await db.collection('admin_email_campaigns').deleteOne({ _id: new ObjectId(id) });
+    }
+    return { ok: true };
+  }
+
+  async getEmailMarketingApiKey() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_email_marketing_config').findOne({ key: 'api_key' });
+    if (doc?.apiKey) return { apiKey: String(doc.apiKey) };
+    const generated = `km_live_${Math.random().toString(36).slice(2, 14)}${Date.now().toString(36)}`;
+    await db
+      .collection('admin_email_marketing_config')
+      .updateOne(
+        { key: 'api_key' },
+        { $set: { key: 'api_key', apiKey: generated, updatedAt: new Date() } },
+        { upsert: true },
+      );
+    return { apiKey: generated };
+  }
+
+  async regenerateEmailMarketingApiKey() {
+    const db = await this.mongo.getDb();
+    const generated = `km_live_${Math.random().toString(36).slice(2, 14)}${Date.now().toString(36)}`;
+    await db
+      .collection('admin_email_marketing_config')
+      .updateOne(
+        { key: 'api_key' },
+        { $set: { key: 'api_key', apiKey: generated, updatedAt: new Date() } },
+        { upsert: true },
+      );
+    return { apiKey: generated };
+  }
+
+  async exportEmailMarketingSubscribers(apiKey: string) {
+    const { apiKey: validKey } = await this.getEmailMarketingApiKey();
+    if (!apiKey || apiKey.trim() !== validKey) {
+      return { ok: false, error: 'Invalid API key', users: [] };
+    }
+    const users = await this.listEmailMarketingSubscribers();
+    return { ok: true, count: users.length, users };
+  }
+
+  async getGlobalSpacePlans() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_global_space_plans').findOne({ key: 'default' });
+    return { plans: Array.isArray(doc?.plans) ? doc.plans : null };
+  }
+
+  async saveGlobalSpacePlans(plans: unknown[]) {
+    const db = await this.mongo.getDb();
+    await db.collection('admin_global_space_plans').updateOne(
+      { key: 'default' },
+      { $set: { key: 'default', plans: Array.isArray(plans) ? plans : [], updatedAt: new Date() } },
+      { upsert: true },
+    );
+    return { ok: true, plans };
+  }
+
   async listLearningPaths() {
     const db = await this.mongo.getDb();
     const docs = await db

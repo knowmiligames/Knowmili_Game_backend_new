@@ -480,6 +480,97 @@ export class AdminController {
   }
 
   @Public()
+  @Get('direct-marketing')
+  @ApiOperation({ summary: 'List direct marketing property ad campaigns' })
+  listDirectMarketing() {
+    return this.adminService.listDirectMarketing();
+  }
+
+  @Public()
+  @Put('direct-marketing')
+  @ApiOperation({ summary: 'Create or update a direct marketing campaign' })
+  saveDirectMarketing(@Body() body: Record<string, unknown>) {
+    return this.adminService.saveDirectMarketing(body);
+  }
+
+  @Public()
+  @Delete('direct-marketing/:id')
+  @ApiOperation({ summary: 'Delete a direct marketing campaign' })
+  deleteDirectMarketing(@Param('id') id: string) {
+    return this.adminService.deleteDirectMarketing(id);
+  }
+
+  @Public()
+  @Post('direct-marketing/fetch-properties')
+  @ApiOperation({ summary: 'Fetch property listings from an external URL' })
+  fetchDirectMarketingProperties(@Body() body: { url?: string }) {
+    return this.adminService.fetchDirectMarketingProperties(String(body?.url ?? ''));
+  }
+
+  @Public()
+  @Get('email-marketing/subscribers')
+  @ApiOperation({ summary: 'List all registered user emails for email marketing' })
+  listEmailMarketingSubscribers() {
+    return this.adminService.listEmailMarketingSubscribers();
+  }
+
+  @Public()
+  @Get('email-marketing/campaigns')
+  @ApiOperation({ summary: 'List email marketing campaigns' })
+  listEmailMarketingCampaigns() {
+    return this.adminService.listEmailMarketingCampaigns();
+  }
+
+  @Public()
+  @Post('email-marketing/campaigns')
+  @ApiOperation({ summary: 'Create or send an email marketing campaign' })
+  saveEmailMarketingCampaign(@Body() body: Record<string, unknown>) {
+    return this.adminService.saveEmailMarketingCampaign(body);
+  }
+
+  @Public()
+  @Delete('email-marketing/campaigns/:id')
+  @ApiOperation({ summary: 'Delete an email marketing campaign' })
+  deleteEmailMarketingCampaign(@Param('id') id: string) {
+    return this.adminService.deleteEmailMarketingCampaign(id);
+  }
+
+  @Public()
+  @Get('email-marketing/api-key')
+  @ApiOperation({ summary: 'Get email marketing external API key' })
+  getEmailMarketingApiKey() {
+    return this.adminService.getEmailMarketingApiKey();
+  }
+
+  @Public()
+  @Post('email-marketing/api-key/regenerate')
+  @ApiOperation({ summary: 'Regenerate email marketing external API key' })
+  regenerateEmailMarketingApiKey() {
+    return this.adminService.regenerateEmailMarketingApiKey();
+  }
+
+  @Public()
+  @Get('email-marketing/external-export')
+  @ApiOperation({ summary: 'Export registered users & emails for external websites using API key' })
+  exportEmailMarketingSubscribers(@Query('apiKey') apiKey?: string) {
+    return this.adminService.exportEmailMarketingSubscribers(String(apiKey ?? ''));
+  }
+
+  @Public()
+  @Get('global-space-plans')
+  @ApiOperation({ summary: 'Get Knowmili Global Space subscription plans' })
+  getGlobalSpacePlans() {
+    return this.adminService.getGlobalSpacePlans();
+  }
+
+  @Public()
+  @Put('global-space-plans')
+  @ApiOperation({ summary: 'Save Knowmili Global Space subscription plans' })
+  saveGlobalSpacePlans(@Body() body: { plans?: unknown[] }) {
+    return this.adminService.saveGlobalSpacePlans(body?.plans ?? []);
+  }
+
+  @Public()
   @Get('learning-path-organizers')
   @ApiOperation({
     summary: 'List Course Category learning path connecting orders across sub-categories',

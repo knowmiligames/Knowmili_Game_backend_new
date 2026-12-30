@@ -288,6 +288,58 @@ export class AdminService {
     return this.adminRepository.setGameComingSoon(gameId, locked);
   }
 
+  listDirectMarketing() {
+    return this.adminRepository.listDirectMarketing();
+  }
+
+  saveDirectMarketing(body: Record<string, unknown>) {
+    return this.adminRepository.saveDirectMarketing(body);
+  }
+
+  deleteDirectMarketing(id: string) {
+    return this.adminRepository.deleteDirectMarketing(id);
+  }
+
+  fetchDirectMarketingProperties(url: string) {
+    return this.adminRepository.fetchDirectMarketingProperties(url);
+  }
+
+  listEmailMarketingSubscribers() {
+    return this.adminRepository.listEmailMarketingSubscribers();
+  }
+
+  listEmailMarketingCampaigns() {
+    return this.adminRepository.listEmailMarketingCampaigns();
+  }
+
+  saveEmailMarketingCampaign(body: Record<string, unknown>) {
+    return this.adminRepository.saveEmailMarketingCampaign(body);
+  }
+
+  deleteEmailMarketingCampaign(id: string) {
+    return this.adminRepository.deleteEmailMarketingCampaign(id);
+  }
+
+  getEmailMarketingApiKey() {
+    return this.adminRepository.getEmailMarketingApiKey();
+  }
+
+  regenerateEmailMarketingApiKey() {
+    return this.adminRepository.regenerateEmailMarketingApiKey();
+  }
+
+  exportEmailMarketingSubscribers(apiKey: string) {
+    return this.adminRepository.exportEmailMarketingSubscribers(apiKey);
+  }
+
+  getGlobalSpacePlans() {
+    return this.adminRepository.getGlobalSpacePlans();
+  }
+
+  saveGlobalSpacePlans(plans: unknown[]) {
+    return this.adminRepository.saveGlobalSpacePlans(plans);
+  }
+
   saveLearningPath(dto: SaveLearningPathDto) {
     return this.adminRepository.saveLearningPath(dto);
   }
