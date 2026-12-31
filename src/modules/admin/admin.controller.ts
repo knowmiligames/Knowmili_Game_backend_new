@@ -592,6 +592,27 @@ export class AdminController {
   }
 
   @Public()
+  @Get('recycle-bin')
+  @ApiOperation({ summary: 'List all items in the admin recycle bin' })
+  listRecycleBin() {
+    return this.adminService.listRecycleBin();
+  }
+
+  @Public()
+  @Post('recycle-bin/:id/restore')
+  @ApiOperation({ summary: 'Restore an item from the recycle bin' })
+  restoreFromRecycleBin(@Param('id') id: string) {
+    return this.adminService.restoreFromRecycleBin(id);
+  }
+
+  @Public()
+  @Delete('recycle-bin/:id')
+  @ApiOperation({ summary: 'Permanently delete an item from the recycle bin' })
+  permanentlyDeleteFromRecycleBin(@Param('id') id: string) {
+    return this.adminService.permanentlyDeleteFromRecycleBin(id);
+  }
+
+  @Public()
   @Get('learning-path-organizers')
   @ApiOperation({
     summary: 'List Course Category learning path connecting orders across sub-categories',

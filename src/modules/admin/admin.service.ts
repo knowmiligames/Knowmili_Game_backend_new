@@ -352,6 +352,18 @@ export class AdminService {
     return this.adminRepository.deleteCustomGame(id);
   }
 
+  listRecycleBin() {
+    return this.adminRepository.listRecycleBin();
+  }
+
+  restoreFromRecycleBin(id: string) {
+    return this.adminRepository.restoreFromRecycleBin(id);
+  }
+
+  permanentlyDeleteFromRecycleBin(id: string) {
+    return this.adminRepository.permanentlyDeleteFromRecycleBin(id);
+  }
+
   saveLearningPath(dto: SaveLearningPathDto) {
     return this.adminRepository.saveLearningPath(dto);
   }

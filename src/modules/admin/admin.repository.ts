@@ -1094,9 +1094,23 @@ export class AdminRepository {
 
   async deleteExamLevel(id: string) {
     const db = await this.mongo.getDb();
+    const existing = ObjectId.isValid(id)
+      ? await db.collection('admin_exam_levels').findOne({ _id: new ObjectId(id) })
+      : null;
     const res = await db.collection('admin_exam_levels').deleteOne({ _id: new ObjectId(id) });
     if (res.deletedCount === 0) {
       throw new NotFoundException(`Exam level "${id}" not found`);
+    }
+    if (existing) {
+      await db.collection('admin_recycle_bin').insertOne({
+        kind: 'EXAM_LEVEL',
+        title: String(existing.levelTitle || `Level ${existing.levelNumber || ''}`),
+        collectionName: 'admin_exam_levels',
+        originalId: id,
+        data: existing,
+        deletedAt: new Date().toISOString(),
+        deletedDateKey: new Date().toISOString().slice(0, 10),
+      });
     }
     await this.recordAudit('DELETE_EXAM_LEVEL', 'EXAM_LEVEL', id);
     return { deleted: true, id };
@@ -1557,7 +1571,53 @@ export class AdminRepository {
   async deleteCustomGame(id: string) {
     const db = await this.mongo.getDb();
     if (ObjectId.isValid(id)) {
+      const existing = await db.collection('admin_custom_games').findOne({ _id: new ObjectId(id) });
+      if (existing) {
+        await db.collection('admin_recycle_bin').insertOne({
+          kind: 'CUSTOM_GAME',
+          title: String(existing.title || 'Custom Game'),
+          collectionName: 'admin_custom_games',
+          originalId: id,
+          data: existing,
+          deletedAt: new Date().toISOString(),
+          deletedDateKey: new Date().toISOString().slice(0, 10),
+        });
+      }
       await db.collection('admin_custom_games').deleteOne({ _id: new ObjectId(id) });
+    }
+    return { ok: true };
+  }
+
+  async listRecycleBin() {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('admin_recycle_bin')
+      .find({})
+      .sort({ deletedAt: -1 })
+      .toArray();
+    return docs.map((d) => ({ ...d, id: d._id.toHexString() }));
+  }
+
+  async restoreFromRecycleBin(id: string) {
+    const db = await this.mongo.getDb();
+    if (!ObjectId.isValid(id)) return { ok: false };
+    const binDoc = await db.collection('admin_recycle_bin').findOne({ _id: new ObjectId(id) });
+    if (!binDoc || !binDoc.collectionName || !binDoc.data) return { ok: false };
+    await db
+      .collection(String(binDoc.collectionName))
+      .updateOne(
+        { _id: binDoc.data._id },
+        { $set: binDoc.data },
+        { upsert: true },
+      );
+    await db.collection('admin_recycle_bin').deleteOne({ _id: new ObjectId(id) });
+    return { ok: true };
+  }
+
+  async permanentlyDeleteFromRecycleBin(id: string) {
+    const db = await this.mongo.getDb();
+    if (ObjectId.isValid(id)) {
+      await db.collection('admin_recycle_bin').deleteOne({ _id: new ObjectId(id) });
     }
     return { ok: true };
   }
