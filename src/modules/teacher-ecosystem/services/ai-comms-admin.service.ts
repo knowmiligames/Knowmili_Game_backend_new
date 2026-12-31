@@ -634,6 +634,16 @@ export class AiCommsAdminService {
     const res = await db.collection(C.TEACHER_REVIEWS).insertOne(reviewDoc);
     await this.recalculateTeacherRatingStats(teacherId);
 
+    await this.coursesAndAudit.sendNotification({
+      userId: teacherId,
+      actorId: studentId,
+      category: 'REVIEWS',
+      title: `New ${dto.overallRating}-star review received`,
+      body: `A student left a verified review on your Knowmili teacher profile: "${dto.comment.trim().slice(0, 140)}"`,
+      actionUrl: `/teacher/${teacherId}/reviews`,
+      sendEmail: true,
+    });
+
     return { id: res.insertedId.toHexString(), ...reviewDoc };
   }
 
@@ -687,6 +697,15 @@ export class AiCommsAdminService {
 
     const res = await db.collection(C.TEACHER_REVIEWS).insertOne(reviewDoc);
     await this.recalculateTeacherRatingStats(teacherId);
+    await this.coursesAndAudit.sendNotification({
+      userId: teacherId,
+      actorId: studentId,
+      category: 'REVIEWS',
+      title: `New ${dto.overallRating}-star profile review`,
+      body: `A learner reviewed your Knowmili teacher profile: "${dto.comment.trim().slice(0, 140)}"`,
+      actionUrl: `/teacher/${teacherId}/reviews`,
+      sendEmail: true,
+    });
     return { id: res.insertedId.toHexString(), ...reviewDoc };
   }
 
@@ -713,6 +732,17 @@ export class AiCommsAdminService {
         },
       },
     );
+    if (rev.studentId) {
+      await this.coursesAndAudit.sendNotification({
+        userId: String(rev.studentId),
+        actorId: teacherId,
+        category: 'REVIEWS',
+        title: 'Your teacher replied to your review',
+        body: `Your teacher responded to your review: "${dto.response.trim().slice(0, 140)}"`,
+        actionUrl: `/teachers/${teacherId}`,
+        sendEmail: true,
+      });
+    }
     return { id: reviewId, teacherResponse: dto.response.trim(), teacherRespondedAt: now };
   }
 
@@ -951,6 +981,19 @@ export class AiCommsAdminService {
       entityId: requestId,
       label: `Subject request ${dto.status}`,
     });
+    if (existing.teacherId) {
+      await this.coursesAndAudit.sendNotification({
+        userId: String(existing.teacherId),
+        actorId: adminId,
+        category: 'SUBJECT_REQUEST',
+        title: `Subject request ${dto.status.toLowerCase()}: ${String(existing.subjectName ?? '')}`,
+        body: dto.adminNote
+          ? `Your subject request for "${String(existing.subjectName ?? '')}" was ${dto.status.toLowerCase()}. Note: ${dto.adminNote}`
+          : `Your subject request for "${String(existing.subjectName ?? '')}" was ${dto.status.toLowerCase()} by Knowmili administration.`,
+        actionUrl: `/teacher/${String(existing.teacherId)}/courses`,
+        sendEmail: true,
+      });
+    }
     return { id: requestId, status: dto.status };
   }
 
@@ -1199,6 +1242,33 @@ export class AiCommsAdminService {
       entityType: 'refundRequest',
       entityId: refundId,
     });
+
+    const currency = String(rf.currency ?? 'JPY');
+    if (rf.studentId) {
+      await this.coursesAndAudit.sendNotification({
+        userId: String(rf.studentId),
+        actorId: adminId,
+        category: 'REFUNDS',
+        title: `Refund request ${dto.status.toLowerCase()}`,
+        body:
+          dto.status === 'APPROVED'
+            ? `Your refund request has been approved for ${currency} ${approvedAmt.toLocaleString()}.${dto.adminResolutionNote ? ` Note: ${dto.adminResolutionNote}` : ''}`
+            : `Your refund request was ${dto.status.toLowerCase()}.${dto.adminResolutionNote ? ` Note: ${dto.adminResolutionNote}` : ''}`,
+        actionUrl: `/${String(rf.studentId)}/dashboard/my-teachers`,
+        sendEmail: true,
+      });
+    }
+    if (rf.teacherId) {
+      await this.coursesAndAudit.sendNotification({
+        userId: String(rf.teacherId),
+        actorId: adminId,
+        category: 'REFUNDS',
+        title: `Student refund ${dto.status.toLowerCase()}`,
+        body: `A student refund request (${currency} ${approvedAmt.toLocaleString()}) was marked ${dto.status.toLowerCase()} by administration.`,
+        actionUrl: `/teacher/${String(rf.teacherId)}/earnings`,
+        sendEmail: true,
+      });
+    }
 
     return { id: refundId, status: dto.status, approvedAmount: approvedAmt };
   }

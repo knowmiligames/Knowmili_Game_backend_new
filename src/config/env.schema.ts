@@ -40,7 +40,9 @@ export const envSchema = z.object({
     .default('knowmili-sandbox-webhook-signing-secret-2026'),
   MARKETPLACE_DEFAULT_COMMISSION_PERCENT: z.coerce.number().min(0).max(80).default(20),
   AI_PROVIDER_API_KEY: z.string().optional(),
-  AI_PROVIDER_MODEL: z.string().default('gemini-2.5-flash'),
+  AI_PROVIDER_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().optional(),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

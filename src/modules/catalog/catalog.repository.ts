@@ -513,6 +513,255 @@ export class CatalogRepository {
     };
   }
 
+  async getDailyPracticeRewards(userId: string) {
+    const safeUserId = (userId || '').trim() || 'guest';
+    const [economy, wallet] = await Promise.all([
+      this.getGlobalEconomyConfig(),
+      this.getOrRefreshEconomyWallet(safeUserId),
+    ]);
+    const db = await this.mongo.getDb();
+    const walletDoc = await db.collection('user_economy_wallets').findOne({ userId: safeUserId });
+    const monthKey = wallet.streak.todayKey.slice(0, 7);
+    const rawState =
+      walletDoc?.dailyPracticeRewardState && typeof walletDoc.dailyPracticeRewardState === 'object'
+        ? (walletDoc.dailyPracticeRewardState as Record<string, unknown>)
+        : null;
+    const isSameMonth = String(rawState?.monthKey ?? '') === monthKey;
+    const claimedDays = isSameMonth && Array.isArray(rawState?.claimedDays)
+      ? (rawState.claimedDays as Array<{
+          day: number;
+          rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS';
+          amount: number;
+          claimedAt: string;
+          subCategoryId: string;
+        }>)
+      : [];
+    const claimedMap = new Map(claimedDays.map((c) => [Number(c.day), c]));
+    const nextUnlockAt =
+      isSameMonth && typeof rawState?.nextUnlockAt === 'string' ? rawState.nextUnlockAt : null;
+    const nowMs = Date.now();
+    const unlockMs = nextUnlockAt ? new Date(nextUnlockAt).getTime() : 0;
+    const cooldownRemainingSeconds =
+      unlockMs > nowMs ? Math.ceil((unlockMs - nowMs) / 1000) : 0;
+
+    const nextDay = claimedDays.length < 10 ? claimedDays.length + 1 : null;
+    const canClaimNow =
+      economy.dailyGemGiftEnabled && nextDay !== null && cooldownRemainingSeconds === 0;
+
+    const days = economy.dailyPracticeRewards.map((cfg) => {
+      const claimed = claimedMap.get(cfg.day);
+      let status: 'CLAIMED' | 'AVAILABLE' | 'COOLDOWN' | 'LOCKED' = 'LOCKED';
+      if (claimed) {
+        status = 'CLAIMED';
+      } else if (nextDay === cfg.day) {
+        status = cooldownRemainingSeconds > 0 ? 'COOLDOWN' : 'AVAILABLE';
+      }
+      return {
+        day: cfg.day,
+        rewardType: cfg.rewardType,
+        amount: cfg.amount,
+        status,
+        claimedAt: claimed?.claimedAt ?? null,
+      };
+    });
+
+    const recentClaims = Array.isArray(walletDoc?.dailyPracticeRewardHistory)
+      ? (walletDoc.dailyPracticeRewardHistory as Array<Record<string, unknown>>).slice(0, 20)
+      : claimedDays;
+
+    return {
+      enabled: economy.dailyGemGiftEnabled,
+      monthKey,
+      days,
+      nextDay,
+      canClaimNow,
+      cooldownRemainingSeconds,
+      nextUnlockAt: cooldownRemainingSeconds > 0 ? nextUnlockAt : null,
+      claimedCount: claimedDays.length,
+      totalDays: 10,
+      recentClaims,
+    };
+  }
+
+  async claimDailyPracticeReward(userId: string, subCategoryId: string) {
+    const safeUserId = (userId || '').trim();
+    const courseId = (subCategoryId || '').trim();
+    if (!safeUserId || !courseId) {
+      throw new BadRequestException('Choose the course before claiming your daily practice reward.');
+    }
+    const state = await this.getDailyPracticeRewards(safeUserId);
+    if (!state.enabled) {
+      throw new BadRequestException('Daily practice rewards are currently turned off.');
+    }
+    if (state.nextDay === null) {
+      throw new BadRequestException('You have already claimed all 10 days for this month.');
+    }
+    if (state.cooldownRemainingSeconds > 0) {
+      throw new BadRequestException('Next day reward is still on a 24-hour cooldown.');
+    }
+    const dayCfg = state.days.find((d) => d.day === state.nextDay);
+    if (!dayCfg) {
+      throw new BadRequestException('Reward configuration for this day was not found.');
+    }
+
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const nextUnlockAt =
+      state.nextDay < 10 ? new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString() : null;
+
+    const existingWallet = await this.getOrRefreshEconomyWallet(safeUserId);
+    const incPatch: Record<string, number> = {};
+    if (dayCfg.rewardType === 'GEMS' && dayCfg.amount > 0) incPatch.gems = dayCfg.amount;
+    if (dayCfg.rewardType === 'DIAMONDS' && dayCfg.amount > 0) incPatch.diamonds = dayCfg.amount;
+    if (dayCfg.rewardType === 'XP' && dayCfg.amount > 0) incPatch.totalXp = dayCfg.amount;
+
+    const setPatch: Record<string, unknown> = {
+      updatedAt: now,
+    };
+    if (dayCfg.rewardType === 'HEARTS' && dayCfg.amount > 0) {
+      setPatch.hearts = Math.min(existingWallet.maxHearts, existingWallet.hearts + dayCfg.amount);
+    }
+
+    const newClaim = {
+      day: state.nextDay,
+      monthKey: state.monthKey,
+      rewardType: dayCfg.rewardType,
+      amount: dayCfg.amount,
+      claimedAt: nowIso,
+      subCategoryId: courseId,
+    };
+
+    const existingClaimed = state.days
+      .filter((d) => d.status === 'CLAIMED')
+      .map((d) => ({
+        day: d.day,
+        rewardType: d.rewardType,
+        amount: d.amount,
+        claimedAt: d.claimedAt ?? nowIso,
+        subCategoryId: courseId,
+      }));
+
+    setPatch.dailyPracticeRewardState = {
+      monthKey: state.monthKey,
+      claimedDays: [...existingClaimed, newClaim],
+      nextUnlockAt,
+      lastActionAt: nowIso,
+    };
+
+    await db.collection('user_economy_wallets').updateOne(
+      { userId: safeUserId },
+      {
+        ...(Object.keys(incPatch).length > 0 ? { $inc: incPatch } : {}),
+        $set: setPatch,
+        $push: {
+          dailyPracticeRewardHistory: {
+            $each: [newClaim],
+            $position: 0,
+            $slice: 50,
+          },
+        } as never,
+      },
+    );
+
+    return {
+      claimed: newClaim,
+      rewardState: await this.getDailyPracticeRewards(safeUserId),
+      wallet: await this.getOrRefreshEconomyWallet(safeUserId),
+    };
+  }
+
+  async dismissDailyPracticeReward(userId: string, subCategoryId: string) {
+    const safeUserId = (userId || '').trim();
+    if (!safeUserId) {
+      return { ok: false };
+    }
+    const state = await this.getDailyPracticeRewards(safeUserId);
+    if (!state.enabled || state.nextDay === null || state.cooldownRemainingSeconds > 0) {
+      return { rewardState: state };
+    }
+    const db = await this.mongo.getDb();
+    const now = new Date();
+    const nextUnlockAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    const existingClaimed = state.days
+      .filter((d) => d.status === 'CLAIMED')
+      .map((d) => ({
+        day: d.day,
+        rewardType: d.rewardType,
+        amount: d.amount,
+        claimedAt: d.claimedAt ?? now.toISOString(),
+        subCategoryId: subCategoryId || '',
+      }));
+
+    await db.collection('user_economy_wallets').updateOne(
+      { userId: safeUserId },
+      {
+        $set: {
+          dailyPracticeRewardState: {
+            monthKey: state.monthKey,
+            claimedDays: existingClaimed,
+            nextUnlockAt,
+            lastActionAt: now.toISOString(),
+          },
+          updatedAt: now,
+        },
+      },
+    );
+    return {
+      rewardState: await this.getDailyPracticeRewards(safeUserId),
+    };
+  }
+
+  async getPracticeConfig() {
+    const db = await this.mongo.getDb();
+    const doc = await db.collection('admin_practice_config').findOne({ key: 'GLOBAL' });
+    return {
+      enabled: doc?.enabled !== false,
+      title: String(doc?.title ?? 'Interactive Practice & Heart Refill'),
+      subtitle: String(
+        doc?.subtitle ??
+          'Practice mistakes, review spaced-repetition cards, and earn hearts & gems.',
+      ),
+      enableHeartPractice: doc?.enableHeartPractice !== false,
+      enableMistakesInbox: doc?.enableMistakesInbox !== false,
+      enableSrsReview: doc?.enableSrsReview !== false,
+      questionsPerHeart: Math.max(1, Number(doc?.questionsPerHeart ?? 5)),
+      gemsPerPractice: Math.max(0, Number(doc?.gemsPerPractice ?? 10)),
+      heartCard: {
+        visible: (doc?.heartCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.heartCard as Record<string, unknown> | undefined)?.badge ?? 'FREE +1 HEART'),
+        title: String((doc?.heartCard as Record<string, unknown> | undefined)?.title ?? 'Practice to Earn +1 Heart'),
+        description: String(
+          (doc?.heartCard as Record<string, unknown> | undefined)?.description ??
+            'Fix questions from your Mistakes Inbox to restore +1 Heart!',
+        ),
+        ctaLabel: String((doc?.heartCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Start Heart Practice'),
+      },
+      srsCard: {
+        visible: (doc?.srsCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.srsCard as Record<string, unknown> | undefined)?.badge ?? 'DUE FOR SRS REVIEW'),
+        title: String((doc?.srsCard as Record<string, unknown> | undefined)?.title ?? 'Spaced Repetition (SRS) Session'),
+        description: String(
+          (doc?.srsCard as Record<string, unknown> | undefined)?.description ??
+            'Advance missed questions across Box 1 → Box 2 → Box 3 until permanently Mastered. Includes Sentence Builder, Matching Pairs & Audio!',
+        ),
+        ctaLabel: String((doc?.srsCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Launch SRS Review'),
+      },
+      gemShopCard: {
+        visible: (doc?.gemShopCard as Record<string, unknown> | undefined)?.visible !== false,
+        badge: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.badge ?? 'GEMS AVAILABLE'),
+        title: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.title ?? 'Refill Hearts with Gems'),
+        description: String(
+          (doc?.gemShopCard as Record<string, unknown> | undefined)?.description ??
+            'Instant +1 Heart (100 Gems), Full Refill (350 Gems), or 24-Hour Unlimited Hearts Shield.',
+        ),
+        ctaLabel: String((doc?.gemShopCard as Record<string, unknown> | undefined)?.ctaLabel ?? 'Open Gem Refill Shop'),
+      },
+      customDrills: Array.isArray(doc?.customDrills) ? doc.customDrills : [],
+      practiceQuestions: Array.isArray(doc?.practiceQuestions) ? doc.practiceQuestions : [],
+    };
+  }
+
   async upsertUserStartedCourse(payload: {
     userId: string;
     subCategoryId: string;
@@ -991,7 +1240,14 @@ export class CatalogRepository {
       'practice',
       'checkpoint',
     ]);
-    const allowedContentTypes = new Set(['exam_level', 'alphabet', 'reading', 'theory']);
+    const allowedContentTypes = new Set([
+      'exam_level',
+      'alphabet',
+      'reading',
+      'theory',
+      'merged_exam',
+      'game',
+    ]);
     return rawNodes.map((item, idx) => {
       const n = (item ?? {}) as Record<string, unknown>;
       const rawType = String(n.nodeType ?? 'lesson');
@@ -1005,7 +1261,11 @@ export class CatalogRepository {
             ? 'alphabet'
             : n.theoryId
               ? 'theory'
-              : 'exam_level';
+              : n.mergedExamId
+                ? 'merged_exam'
+                : n.gameId
+                  ? 'game'
+                  : 'exam_level';
       return {
         id: String(n.id ?? `node-${idx + 1}`),
         levelNumber: Math.max(1, Number(n.levelNumber) || idx + 1),
@@ -1028,6 +1288,10 @@ export class CatalogRepository {
         readingPracticeTitle: n.readingPracticeTitle ? String(n.readingPracticeTitle) : undefined,
         theoryId: n.theoryId ? String(n.theoryId) : undefined,
         theoryTitle: n.theoryTitle ? String(n.theoryTitle) : undefined,
+        mergedExamId: n.mergedExamId ? String(n.mergedExamId) : undefined,
+        mergedExamTitle: n.mergedExamTitle ? String(n.mergedExamTitle) : undefined,
+        gameId: n.gameId ? String(n.gameId) : undefined,
+        gameTitle: n.gameTitle ? String(n.gameTitle) : undefined,
         xp: Math.max(5, Number(n.xp) || 15),
         nodeColor: String(n.nodeColor || fallbackColor || '#58CC02'),
         offsetPx: Number.isFinite(Number(n.offsetPx)) ? Number(n.offsetPx) : 0,
@@ -1736,7 +2000,48 @@ export class CatalogRepository {
       dailyGemGiftEnabled: doc?.dailyGemGiftEnabled !== false,
       dailyGemGiftAmount: Math.max(0, Number(doc?.dailyGemGiftAmount ?? 20)),
       heartsOnLevelComplete: Math.max(0, Number(doc?.heartsOnLevelComplete ?? 4)),
+      dailyPracticeRewards: this.normalizeDailyPracticeRewards(doc?.dailyPracticeRewards),
     };
+  }
+
+  private normalizeDailyPracticeRewards(raw: unknown): Array<{
+    day: number;
+    rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS';
+    amount: number;
+  }> {
+    const defaults: Array<{
+      day: number;
+      rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS';
+      amount: number;
+    }> = [
+      { day: 1, rewardType: 'GEMS', amount: 20 },
+      { day: 2, rewardType: 'GEMS', amount: 25 },
+      { day: 3, rewardType: 'XP', amount: 30 },
+      { day: 4, rewardType: 'GEMS', amount: 35 },
+      { day: 5, rewardType: 'DIAMONDS', amount: 1 },
+      { day: 6, rewardType: 'HEARTS', amount: 2 },
+      { day: 7, rewardType: 'GEMS', amount: 50 },
+      { day: 8, rewardType: 'XP', amount: 60 },
+      { day: 9, rewardType: 'GEMS', amount: 75 },
+      { day: 10, rewardType: 'DIAMONDS', amount: 5 },
+    ];
+    const arr = Array.isArray(raw) ? raw : [];
+    const byDay = new Map<
+      number,
+      { day: number; rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS'; amount: number }
+    >();
+    for (const item of arr) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const day = Math.round(Number(rec.day ?? 0));
+      if (day < 1 || day > 10) continue;
+      const rawType = String(rec.rewardType ?? 'GEMS').toUpperCase();
+      const rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS' =
+        rawType === 'DIAMONDS' || rawType === 'XP' || rawType === 'HEARTS' ? rawType : 'GEMS';
+      const amount = Math.max(0, Math.round(Number(rec.amount ?? 0)));
+      byDay.set(day, { day, rewardType, amount });
+    }
+    return defaults.map((def) => byDay.get(def.day) ?? def);
   }
 
   private formatLocalDateKey(d: Date): string {

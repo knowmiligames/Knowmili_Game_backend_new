@@ -1001,6 +1001,16 @@ export class OnboardingProfileService {
       entityId: res.insertedId.toHexString(),
     });
 
+    await this.coursesAndAudit.sendNotification({
+      userId: teacherId,
+      actorId: teacherId,
+      category: 'VERIFICATION',
+      title: 'Verification documents submitted',
+      body: 'We received your teacher verification documents. Our team will review your submission and email you as soon as a decision is made.',
+      actionUrl: `/teacher/${teacherId}/verification`,
+      sendEmail: true,
+    });
+
     return { id: res.insertedId.toHexString(), ...record };
   }
 
@@ -1279,6 +1289,16 @@ export class OnboardingProfileService {
       entityType: 'teacherSubjectRequest',
       entityId: inserted.insertedId.toHexString(),
       label: `Requested subject ${subjectName}`,
+    });
+
+    await this.coursesAndAudit.sendNotification({
+      userId: teacherId,
+      actorId: teacherId,
+      category: 'SUBJECT_REQUEST',
+      title: `Subject request submitted: ${subjectName}`,
+      body: `We received your request to teach "${subjectName}" on Knowmili. We will review your qualifications and notify you by email.`,
+      actionUrl: `/teacher/${teacherId}/courses`,
+      sendEmail: true,
     });
 
     return { id: inserted.insertedId.toHexString(), ...record, createdAt: now.toISOString() };

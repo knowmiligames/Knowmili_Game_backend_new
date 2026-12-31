@@ -1,10 +1,35 @@
 import { Injectable } from '@nestjs/common';
+import { ObjectId } from 'mongodb';
+import { MongoService } from '@/infrastructure/mongo/mongo.service';
+import { EmailService } from '@/modules/auth/email.service';
 import { CatalogRepository } from './catalog.repository';
 import type { CourseSummaryDto } from './dto/course-summary.dto';
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly catalogRepository: CatalogRepository) {}
+  constructor(
+    private readonly catalogRepository: CatalogRepository,
+    private readonly mongo: MongoService,
+    private readonly emailService: EmailService,
+  ) {}
+
+  private async getUserContact(userId: string): Promise<{ email: string; displayName: string } | null> {
+    if (!ObjectId.isValid(userId)) return null;
+    try {
+      const db = await this.mongo.getDb();
+      const user = await db.collection('users').findOne(
+        { _id: new ObjectId(userId) },
+        { projection: { email: 1, displayName: 1 } },
+      );
+      if (!user?.email) return null;
+      return {
+        email: String(user.email),
+        displayName: String(user.displayName ?? 'Learner'),
+      };
+    } catch {
+      return null;
+    }
+  }
 
   async listPublishedCourses(countryCode?: string): Promise<CourseSummaryDto[]> {
     return this.catalogRepository.findPublishedCourses(countryCode);
@@ -51,6 +76,22 @@ export class CatalogService {
 
   claimDailyGemGift(userId: string, subCategoryId: string) {
     return this.catalogRepository.claimDailyGemGift(userId, subCategoryId);
+  }
+
+  getDailyPracticeRewards(userId: string) {
+    return this.catalogRepository.getDailyPracticeRewards(userId);
+  }
+
+  claimDailyPracticeReward(userId: string, subCategoryId: string) {
+    return this.catalogRepository.claimDailyPracticeReward(userId, subCategoryId);
+  }
+
+  dismissDailyPracticeReward(userId: string, subCategoryId: string) {
+    return this.catalogRepository.dismissDailyPracticeReward(userId, subCategoryId);
+  }
+
+  getPracticeConfig() {
+    return this.catalogRepository.getPracticeConfig();
   }
 
   listCourseTime(userId: string, dayKey?: string) {
@@ -109,7 +150,38 @@ export class CatalogService {
       repracticeCount: number;
     }>;
   }) {
-    return this.catalogRepository.upsertUserStartedCourse(payload);
+    let wasAlreadyStarted = false;
+    if (payload.userId && payload.subCategoryId) {
+      try {
+        const db = await this.mongo.getDb();
+        const existing = await db.collection('user_started_courses').findOne(
+          { userId: payload.userId, subCategoryId: payload.subCategoryId },
+          { projection: { _id: 1 } },
+        );
+        wasAlreadyStarted = Boolean(existing);
+      } catch {
+        wasAlreadyStarted = true;
+      }
+    }
+
+    const result = await this.catalogRepository.upsertUserStartedCourse(payload);
+
+    if (!wasAlreadyStarted && payload.userId) {
+      void this.getUserContact(payload.userId).then((contact) => {
+        if (!contact) return;
+        const courseTitle = result.subCategoryTitle || payload.subCategoryTitle || 'Knowmili Course';
+        void this.emailService
+          .sendCourseEnrolledEmail(
+            contact.email,
+            contact.displayName,
+            courseTitle,
+            result.examPath || `/${payload.userId}/dashboard/courses`,
+          )
+          .catch(() => undefined);
+      });
+    }
+
+    return result;
   }
 
   async listPublishedLearningPaths(subCategoryIds?: string[]) {
@@ -274,7 +346,20 @@ export class CatalogService {
   }
 
   async requestStudentPlanChange(userId: string, planId: string) {
-    return this.catalogRepository.requestStudentPlanChange(userId, planId);
+    const result = await this.catalogRepository.requestStudentPlanChange(userId, planId);
+    void this.getUserContact(userId).then((contact) => {
+      if (!contact) return;
+      const planName = String((result as Record<string, unknown>)?.planName ?? planId);
+      void this.emailService
+        .sendNotificationEmail(contact.email, contact.displayName, {
+          category: 'PAYMENTS',
+          title: `Your Knowmili plan is now ${planName}`,
+          body: `Your subscription plan on Knowmili has been updated to ${planName}. Your updated benefits and daily diamond allowance are active immediately.`,
+          actionUrl: `/${userId}/dashboard`,
+        })
+        .catch(() => undefined);
+    });
+    return result;
   }
 
   async completeCardCheckout(payload: {
@@ -289,7 +374,27 @@ export class CatalogService {
     expiry: string;
     cvc: string;
   }) {
-    return this.catalogRepository.completeCardCheckout(payload);
+    const result = await this.catalogRepository.completeCardCheckout(payload);
+    void this.getUserContact(payload.userId).then((contact) => {
+      if (!contact) return;
+      const planOrItem = String(result.planName || result.courseTitle || payload.planId || 'Knowmili Plan');
+      const amountLabel = `$${Number(result.amountUsd ?? 0).toFixed(2)} USD`;
+      void this.emailService
+        .sendPaymentReceiptEmail(contact.email, contact.displayName, {
+          title: `Payment confirmed for ${planOrItem}`,
+          summary: `Thank you for your purchase! Your access to ${planOrItem} is now active on Knowmili.`,
+          amountLabel,
+          planOrItem,
+          referenceId: String(result.receiptId ?? ''),
+          details: [
+            { label: 'Payment Method', value: `${String(result.cardBrand ?? 'Card')} •••• ${String(result.cardLast4 ?? '')}` },
+            { label: 'Billing Cycle', value: String(result.billing ?? payload.billing) },
+          ],
+          ctaUrl: String(result.coursePath || `/${payload.userId}/dashboard`),
+        })
+        .catch(() => undefined);
+    });
+    return result;
   }
 
   listCourseDurationOffers(subCategoryId?: string) {
@@ -328,7 +433,7 @@ export class CatalogService {
     return this.catalogRepository.saveShopProducts(products);
   }
 
-  purchaseShopProduct(payload: {
+  async purchaseShopProduct(payload: {
     userId: string;
     productId: string;
     lessonId?: string;
@@ -337,7 +442,24 @@ export class CatalogService {
     expiry: string;
     cvc: string;
   }) {
-    return this.catalogRepository.purchaseShopProduct(payload);
+    const result = await this.catalogRepository.purchaseShopProduct(payload);
+    void this.getUserContact(payload.userId).then((contact) => {
+      if (!contact) return;
+      const rec = result as Record<string, unknown>;
+      const productName = String(rec.productTitle ?? rec.productName ?? payload.productId);
+      const amountUsd = Number(rec.amountUsd ?? 0);
+      void this.emailService
+        .sendPaymentReceiptEmail(contact.email, contact.displayName, {
+          title: `Shop purchase confirmed: ${productName}`,
+          summary: `Your Knowmili Shop order for ${productName} has been completed and credited to your account.`,
+          amountLabel: amountUsd > 0 ? `$${amountUsd.toFixed(2)} USD` : 'Confirmed',
+          planOrItem: productName,
+          referenceId: String(rec.receiptId ?? ''),
+          ctaUrl: `/${payload.userId}/dashboard/shop`,
+        })
+        .catch(() => undefined);
+    });
+    return result;
   }
 
   async deductUserHeart(payload: { userId: string; mistake?: Record<string, unknown> }) {
@@ -348,7 +470,24 @@ export class CatalogService {
     userId: string;
     item: 'ONE_HEART' | 'FULL_REFILL' | 'UNLIMITED_24H' | 'STREAK_FREEZE';
   }) {
-    return this.catalogRepository.buyUserHeartsWithGems(payload);
+    const result = await this.catalogRepository.buyUserHeartsWithGems(payload);
+    if (payload.item === 'STREAK_FREEZE' || payload.item === 'UNLIMITED_24H') {
+      void this.getUserContact(payload.userId).then((contact) => {
+        if (!contact) return;
+        const isFreeze = payload.item === 'STREAK_FREEZE';
+        void this.emailService
+          .sendRewardClaimedEmail(
+            contact.email,
+            contact.displayName,
+            isFreeze ? 'Streak Freeze Equipped!' : '24-Hour Unlimited Hearts Activated!',
+            isFreeze
+              ? 'Your Streak Freeze is now active and will automatically protect your Knowmili study streak if you miss a day.'
+              : 'You now have 24 hours of Unlimited Hearts on Knowmili. Practice freely without losing hearts!',
+          )
+          .catch(() => undefined);
+      });
+    }
+    return result;
   }
 
   async rewardUserGems(payload: {
@@ -362,7 +501,21 @@ export class CatalogService {
     claimKey?: string;
     xpEarned?: number;
   }) {
-    return this.catalogRepository.rewardUserGems(payload);
+    const result = await this.catalogRepository.rewardUserGems(payload);
+    if (payload.reason === 'CHEST_CLAIM' || String(payload.claimKey ?? '').includes('daily-practice')) {
+      void this.getUserContact(payload.userId).then((contact) => {
+        if (!contact) return;
+        void this.emailService
+          .sendRewardClaimedEmail(
+            contact.email,
+            contact.displayName,
+            'Practice Reward Chest Claimed!',
+            'Awesome progress! You unlocked a Knowmili practice reward chest and your bonus gems/rewards have been added to your wallet.',
+          )
+          .catch(() => undefined);
+      });
+    }
+    return result;
   }
 
   async updateUserDailyGoal(payload: {

@@ -335,27 +335,32 @@ export class CoursesAndAuditService {
       },
     });
 
-    if (input.sendEmail && ObjectId.isValid(input.userId)) {
-      try {
-        const user = await db.collection('users').findOne({ _id: new ObjectId(input.userId) });
-        if (user?.email) {
-          const sent = await this.emailService.sendMarketingEmail(
-            String(user.email),
-            `[Knowmili] ${input.title}`,
-            `<div style="font-family:sans-serif;max-width:560px;padding:20px;border-radius:16px;border:1px solid #e5e7eb">
-              <h2 style="margin:0 0 8px;color:#11183C">${input.title}</h2>
-              <p style="color:#374151;line-height:1.6">${input.body}</p>
-            </div>`,
-          );
-          if (sent) {
-            await db
-              .collection(ECOSYSTEM_COLLECTIONS.NOTIFICATIONS)
-              .updateOne({ _id: inserted.insertedId }, { $set: { emailSent: true } });
+    const shouldSendEmail = input.sendEmail !== false;
+    if (shouldSendEmail && ObjectId.isValid(input.userId)) {
+      void (async () => {
+        try {
+          const user = await db.collection('users').findOne({ _id: new ObjectId(input.userId) });
+          if (user?.email) {
+            const sent = await this.emailService.sendNotificationEmail(
+              String(user.email),
+              String(user.displayName ?? 'Learner'),
+              {
+                category: input.category,
+                title: input.title,
+                body: input.body,
+                actionUrl: input.actionUrl,
+              },
+            );
+            if (sent) {
+              await db
+                .collection(ECOSYSTEM_COLLECTIONS.NOTIFICATIONS)
+                .updateOne({ _id: inserted.insertedId }, { $set: { emailSent: true } });
+            }
           }
+        } catch {
+          // Non-blocking background email dispatch
         }
-      } catch {
-        // Non-blocking background email dispatch
-      }
+      })();
     }
   }
 

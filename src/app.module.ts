@@ -21,6 +21,7 @@ import { ProgressModule } from '@/modules/progress/progress.module';
 import { MediaModule } from '@/modules/media/media.module';
 import { AdminModule } from '@/modules/admin/admin.module';
 import { TeacherEcosystemModule } from '@/modules/teacher-ecosystem/teacher-ecosystem.module';
+import { AiAssistantModule } from '@/modules/ai-assistant/ai-assistant.module';
 import { SeedService } from './seed.service';
 
 @Module({
@@ -53,6 +54,7 @@ import { SeedService } from './seed.service';
     MediaModule,
     AdminModule,
     TeacherEcosystemModule,
+    AiAssistantModule,
   ],
   providers: [
     SeedService,

@@ -1386,6 +1386,17 @@ export class SaveEconomyConfigDto {
   @IsInt()
   @Min(0)
   heartsOnLevelComplete?: number;
+
+  @ApiPropertyOptional({
+    description: '10-day monthly practice reward schedule (Day 1 to Day 10)',
+  })
+  @IsOptional()
+  @IsArray()
+  dailyPracticeRewards?: Array<{
+    day: number;
+    rewardType: 'GEMS' | 'DIAMONDS' | 'XP' | 'HEARTS';
+    amount: number;
+  }>;
 }
 
 export class SaveWrongAnswerConfigDto {

@@ -97,6 +97,9 @@ describe('AuthService', () => {
     users.clear();
     const mockEmailService = {
       sendVerificationCode: jest.fn().mockResolvedValue(undefined),
+      sendPasswordResetCode: jest.fn().mockResolvedValue(undefined),
+      sendWelcomeEmail: jest.fn().mockResolvedValue(undefined),
+      sendSecurityAlertEmail: jest.fn().mockResolvedValue(undefined),
     } as never;
     service = new AuthService(mockRepo, mockConfig, mockEmailService);
   });

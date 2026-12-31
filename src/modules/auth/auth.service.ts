@@ -94,6 +94,9 @@ export class AuthService {
       throw new BadRequestException('Verification code has expired. Please request a new one.');
     }
     await this.authRepository.markEmailVerified(user.email);
+    void this.emailService
+      .sendWelcomeEmail(user.email, user.displayName, user.role)
+      .catch(() => undefined);
     return { verified: true };
   }
 
@@ -123,7 +126,7 @@ export class AuthService {
     const code = this.generateOtpCode();
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
     await this.authRepository.setVerificationCode(user.email, this.hashOtp(code), expiresAt);
-    await this.emailService.sendVerificationCode(user.email, user.displayName, code);
+    await this.emailService.sendPasswordResetCode(user.email, user.displayName, code);
     return { sent: true };
   }
 
@@ -153,6 +156,14 @@ export class AuthService {
     const passwordHash = this.hashPassword(newPassword);
     await this.authRepository.updatePasswordHash(userId, passwordHash);
     await this.authRepository.markEmailVerified(user.email);
+    void this.emailService
+      .sendSecurityAlertEmail(
+        user.email,
+        user.displayName,
+        'Your Knowmili password was reset',
+        'Your Knowmili account password has been successfully reset. You can now sign in with your new password.',
+      )
+      .catch(() => undefined);
     return { reset: true };
   }
 
@@ -469,6 +480,10 @@ export class AuthService {
       locale: settings.defaultLocale,
     });
 
+    void this.emailService
+      .sendWelcomeEmail(created.email, created.displayName, created.role)
+      .catch(() => undefined);
+
     return {
       ...(await this.buildAuthResponse(created, meta)),
       isNewUser: true,
@@ -522,6 +537,14 @@ export class AuthService {
     }
     const newHash = this.hashPassword(dto.newPassword);
     await this.authRepository.updatePasswordHash(userId, newHash);
+    void this.emailService
+      .sendSecurityAlertEmail(
+        user.email,
+        user.displayName,
+        'Your Knowmili password was changed',
+        'Your Knowmili account password was updated from your account settings.',
+      )
+      .catch(() => undefined);
     return { updated: true };
   }
 
@@ -600,9 +623,22 @@ export class AuthService {
   }
 
   async deactivateAccount(userId: string, reason?: string) {
+    const user = await this.authRepository.findById(userId);
     const ok = await this.authRepository.deactivateUser(userId, reason);
     if (!ok) {
       throw new NotFoundException('User not found');
+    }
+    if (user?.email) {
+      void this.emailService
+        .sendSecurityAlertEmail(
+          user.email,
+          user.displayName,
+          'Your Knowmili account was deactivated',
+          reason
+            ? `Your Knowmili account has been deactivated. Reason noted: ${reason}. Contact support if you would like to reactivate it.`
+            : 'Your Knowmili account has been deactivated. Contact Knowmili support anytime if you would like to reactivate it.',
+        )
+        .catch(() => undefined);
     }
     return { deactivated: true };
   }

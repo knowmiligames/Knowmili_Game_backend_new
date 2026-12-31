@@ -1238,6 +1238,17 @@ export class MarketplaceHiringService {
       { _id: reqDoc._id },
       { $set: { status: 'CANCELLED', updatedAt: new Date() } },
     );
+    if (reqDoc.teacherId) {
+      await this.coursesAndAudit.sendNotification({
+        userId: String(reqDoc.teacherId),
+        actorId: studentId,
+        category: 'HIRING',
+        title: 'Student cancelled a hire request',
+        body: `A pending hire request for ${String(reqDoc.courseTitle ?? 'your course')} was cancelled by the student.`,
+        actionUrl: `/teacher/${String(reqDoc.teacherId)}/students`,
+        sendEmail: true,
+      });
+    }
     return { id: requestId, status: 'CANCELLED' };
   }
 
@@ -1582,6 +1593,33 @@ export class MarketplaceHiringService {
         },
       );
     }
+
+    const notifyTargets = [
+      {
+        userId: String(contract.studentId ?? ''),
+        actionUrl: `/${String(contract.studentId ?? '')}/dashboard/my-teachers`,
+      },
+      {
+        userId: String(contract.teacherId ?? ''),
+        actionUrl: `/teacher/${String(contract.teacherId ?? '')}/students`,
+      },
+    ].filter((target) => target.userId && target.userId !== actorId);
+
+    await Promise.all(
+      notifyTargets.map((target) =>
+        this.coursesAndAudit.sendNotification({
+          userId: target.userId,
+          actorId,
+          category: 'HIRING',
+          title: `Teaching contract marked ${status.toLowerCase()}`,
+          body: reason
+            ? `Your teaching contract for ${String(contract.courseTitle ?? 'Knowmili course')} was updated to ${status}. Note: ${reason}`
+            : `Your teaching contract for ${String(contract.courseTitle ?? 'Knowmili course')} was updated to ${status}.`,
+          actionUrl: target.actionUrl,
+          sendEmail: true,
+        }),
+      ),
+    );
 
     return { id: contractId, status };
   }

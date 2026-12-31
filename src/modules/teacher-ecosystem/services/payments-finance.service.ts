@@ -1173,6 +1173,16 @@ export class PaymentsFinanceService {
       metadata: { amount: dto.amount, currency },
     });
 
+    await this.coursesAndAudit.sendNotification({
+      userId: teacherId,
+      actorId: teacherId,
+      category: 'PAYOUTS',
+      title: `Payout request received (${payoutDoc.payoutRef})`,
+      body: `We received your payout request for ${currency} ${dto.amount.toLocaleString()}. You will receive another email once the transfer is processed.`,
+      actionUrl: `/teacher/${teacherId}/earnings`,
+      sendEmail: true,
+    });
+
     return { id: payoutId, ...payoutDoc };
   }
 
@@ -1245,6 +1255,28 @@ export class PaymentsFinanceService {
     };
 
     const inserted = await db.collection(C.REFUND_REQUESTS).insertOne(refundDoc);
+    await Promise.all([
+      this.coursesAndAudit.sendNotification({
+        userId: studentId,
+        actorId: studentId,
+        category: 'REFUNDS',
+        title: 'Refund request submitted',
+        body: `Your refund request for ${refundDoc.currency} ${refundDoc.requestedAmount.toLocaleString()} has been submitted for review.`,
+        actionUrl: `/${studentId}/dashboard/my-teachers`,
+        sendEmail: true,
+      }),
+      refundDoc.teacherId
+        ? this.coursesAndAudit.sendNotification({
+            userId: refundDoc.teacherId,
+            actorId: studentId,
+            category: 'REFUNDS',
+            title: 'New student refund request',
+            body: `A student submitted a refund request for ${refundDoc.currency} ${refundDoc.requestedAmount.toLocaleString()}. Reason: ${refundDoc.reason}`,
+            actionUrl: `/teacher/${refundDoc.teacherId}/earnings`,
+            sendEmail: true,
+          })
+        : Promise.resolve(),
+    ]);
     return { id: inserted.insertedId.toHexString(), ...refundDoc };
   }
 }

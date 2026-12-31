@@ -204,6 +204,26 @@ export class AdminService {
     return this.adminRepository.deletePublicExamPaper(id);
   }
 
+  listPublicExamMerges() {
+    return this.adminRepository.listPublicExamMerges();
+  }
+
+  savePublicExamMerge(dto: Record<string, unknown>) {
+    return this.adminRepository.savePublicExamMerge(dto);
+  }
+
+  deletePublicExamMerge(id: string) {
+    return this.adminRepository.deletePublicExamMerge(id);
+  }
+
+  getPracticeConfig() {
+    return this.adminRepository.getPracticeConfig();
+  }
+
+  savePracticeConfig(dto: Record<string, unknown>) {
+    return this.adminRepository.savePracticeConfig(dto);
+  }
+
   getCourseContent(countryCode?: string, categoryId?: string, subCategoryId?: string) {
     return this.adminRepository.getCourseContent(countryCode, categoryId, subCategoryId);
   }
@@ -246,6 +266,90 @@ export class AdminService {
 
   listLearningPaths() {
     return this.adminRepository.listLearningPaths();
+  }
+
+  listGameIcons() {
+    return this.adminRepository.listGameIcons();
+  }
+
+  saveGameIcon(gameId: string, iconDataUrl: string) {
+    return this.adminRepository.saveGameIcon(gameId, iconDataUrl);
+  }
+
+  deleteGameIcon(gameId: string) {
+    return this.adminRepository.deleteGameIcon(gameId);
+  }
+
+  listGameComingSoon() {
+    return this.adminRepository.listGameComingSoon();
+  }
+
+  setGameComingSoon(gameId: string, locked: boolean) {
+    return this.adminRepository.setGameComingSoon(gameId, locked);
+  }
+
+  listDirectMarketing() {
+    return this.adminRepository.listDirectMarketing();
+  }
+
+  saveDirectMarketing(body: Record<string, unknown>) {
+    return this.adminRepository.saveDirectMarketing(body);
+  }
+
+  deleteDirectMarketing(id: string) {
+    return this.adminRepository.deleteDirectMarketing(id);
+  }
+
+  fetchDirectMarketingProperties(url: string) {
+    return this.adminRepository.fetchDirectMarketingProperties(url);
+  }
+
+  listEmailMarketingSubscribers() {
+    return this.adminRepository.listEmailMarketingSubscribers();
+  }
+
+  listEmailMarketingCampaigns() {
+    return this.adminRepository.listEmailMarketingCampaigns();
+  }
+
+  saveEmailMarketingCampaign(body: Record<string, unknown>) {
+    return this.adminRepository.saveEmailMarketingCampaign(body);
+  }
+
+  deleteEmailMarketingCampaign(id: string) {
+    return this.adminRepository.deleteEmailMarketingCampaign(id);
+  }
+
+  getEmailMarketingApiKey() {
+    return this.adminRepository.getEmailMarketingApiKey();
+  }
+
+  regenerateEmailMarketingApiKey() {
+    return this.adminRepository.regenerateEmailMarketingApiKey();
+  }
+
+  exportEmailMarketingSubscribers(apiKey: string) {
+    return this.adminRepository.exportEmailMarketingSubscribers(apiKey);
+  }
+
+  getGlobalSpacePlans() {
+    return this.adminRepository.getGlobalSpacePlans();
+  }
+
+  saveGlobalSpacePlans(plans: unknown[]) {
+    return this.adminRepository.saveGlobalSpacePlans(plans);
+  }
+
+  listCustomGames() {
+    return this.adminRepository.listCustomGames();
+  }
+
+  createCustomGame(body: Record<string, unknown>) {
+    return this.adminRepository.createCustomGame(body);
+  }
+
+  deleteCustomGame(id: string) {
+    return this.adminRepository.deleteCustomGame(id);
   }
 
   saveLearningPath(dto: SaveLearningPathDto) {

@@ -2152,9 +2152,30 @@ export class ClassesAssessmentsService {
           { _id: new ObjectId(classId) },
           { $set: { sentDocuments, sectionTitle: dto.sectionTitle.trim(), updatedAt: new Date() } },
         );
+      const meetingLink = String(cls?.meetingLink ?? '');
+      await Promise.all([
+        this.coursesAndAudit.sendNotification({
+          userId: studentId,
+          actorId: teacherId,
+          category: 'BOOKING',
+          title: `Live class booked: ${dto.sectionTitle.trim()}`,
+          body: `Your live class on ${dto.classDate} (${dto.startTime}–${dto.endTime}) is confirmed.${meetingLink ? ` Meeting link: ${meetingLink}` : ''}`,
+          actionUrl: `/${studentId}/dashboard/my-teachers/${dto.contractId}`,
+          sendEmail: true,
+        }),
+        this.coursesAndAudit.sendNotification({
+          userId: teacherId,
+          actorId: studentId,
+          category: 'BOOKING',
+          title: `New class booking: ${dto.sectionTitle.trim()}`,
+          body: `A student booked "${dto.sectionTitle.trim()}" on ${dto.classDate} (${dto.startTime}–${dto.endTime}).`,
+          actionUrl: `/teacher/${teacherId}/calendar`,
+          sendEmail: true,
+        }),
+      ]);
       return {
         ...created,
-        meetingLink: String(cls?.meetingLink ?? ''),
+        meetingLink,
         sentDocuments,
       };
     }

@@ -99,6 +99,35 @@ export class CatalogController {
   }
 
   @Public()
+  @Get('daily-practice-rewards')
+  @ApiOperation({ summary: 'Get 10-day monthly practice reward status for a user' })
+  @ApiQuery({ name: 'userId', required: true })
+  getDailyPracticeRewards(@Query('userId') userId: string) {
+    return this.catalogService.getDailyPracticeRewards(userId ?? 'guest');
+  }
+
+  @Public()
+  @Post('daily-practice-rewards/claim')
+  @ApiOperation({ summary: 'Claim the next unlocked day in the 10-day monthly practice reward cycle' })
+  claimDailyPracticeReward(@Body() body: ClaimDailyGemGiftDto) {
+    return this.catalogService.claimDailyPracticeReward(body.userId, body.subCategoryId);
+  }
+
+  @Public()
+  @Post('daily-practice-rewards/dismiss')
+  @ApiOperation({ summary: 'Minimize/dismiss the 10-day practice reward popup and start 24h cooldown' })
+  dismissDailyPracticeReward(@Body() body: ClaimDailyGemGiftDto) {
+    return this.catalogService.dismissDailyPracticeReward(body.userId, body.subCategoryId);
+  }
+
+  @Public()
+  @Get('practice-config')
+  @ApiOperation({ summary: 'Get public Practice section configuration for User Dashboard' })
+  getPracticeConfig() {
+    return this.catalogService.getPracticeConfig();
+  }
+
+  @Public()
   @Get('course-time')
   @ApiOperation({ summary: 'Course clocks from the start of a course and each daily visit' })
   @ApiQuery({ name: 'userId', required: true })
