@@ -571,6 +571,27 @@ export class AdminController {
   }
 
   @Public()
+  @Get('custom-games')
+  @ApiOperation({ summary: 'List custom admin-created games' })
+  listCustomGames() {
+    return this.adminService.listCustomGames();
+  }
+
+  @Public()
+  @Post('custom-games')
+  @ApiOperation({ summary: 'Create a custom game with code and course binding' })
+  createCustomGame(@Body() body: Record<string, unknown>) {
+    return this.adminService.createCustomGame(body);
+  }
+
+  @Public()
+  @Delete('custom-games/:id')
+  @ApiOperation({ summary: 'Delete a custom game' })
+  deleteCustomGame(@Param('id') id: string) {
+    return this.adminService.deleteCustomGame(id);
+  }
+
+  @Public()
   @Get('learning-path-organizers')
   @ApiOperation({
     summary: 'List Course Category learning path connecting orders across sub-categories',

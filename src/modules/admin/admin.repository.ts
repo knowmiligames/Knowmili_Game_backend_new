@@ -1528,6 +1528,40 @@ export class AdminRepository {
     return { ok: true, plans };
   }
 
+  async listCustomGames() {
+    const db = await this.mongo.getDb();
+    const docs = await db
+      .collection('admin_custom_games')
+      .find({})
+      .sort({ updatedAt: -1 })
+      .toArray();
+    return docs.map((d) => ({ ...d, id: d._id.toHexString() }));
+  }
+
+  async createCustomGame(body: Record<string, unknown>) {
+    const db = await this.mongo.getDb();
+    const doc = {
+      title: String(body.title ?? '').trim() || 'Custom Game',
+      category: String(body.category ?? '').trim() || 'Arcade · Custom',
+      badgeChar: String(body.badgeChar ?? '🎮').trim() || '🎮',
+      countryId: String(body.countryId ?? '').trim(),
+      courseId: String(body.courseId ?? '').trim(),
+      subCategoryId: String(body.subCategoryId ?? '').trim(),
+      code: String(body.code ?? ''),
+      updatedAt: new Date(),
+    };
+    const res = await db.collection('admin_custom_games').insertOne(doc);
+    return { ...doc, id: res.insertedId.toHexString() };
+  }
+
+  async deleteCustomGame(id: string) {
+    const db = await this.mongo.getDb();
+    if (ObjectId.isValid(id)) {
+      await db.collection('admin_custom_games').deleteOne({ _id: new ObjectId(id) });
+    }
+    return { ok: true };
+  }
+
   async listLearningPaths() {
     const db = await this.mongo.getDb();
     const docs = await db

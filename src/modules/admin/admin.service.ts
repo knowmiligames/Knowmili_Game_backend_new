@@ -340,6 +340,18 @@ export class AdminService {
     return this.adminRepository.saveGlobalSpacePlans(plans);
   }
 
+  listCustomGames() {
+    return this.adminRepository.listCustomGames();
+  }
+
+  createCustomGame(body: Record<string, unknown>) {
+    return this.adminRepository.createCustomGame(body);
+  }
+
+  deleteCustomGame(id: string) {
+    return this.adminRepository.deleteCustomGame(id);
+  }
+
   saveLearningPath(dto: SaveLearningPathDto) {
     return this.adminRepository.saveLearningPath(dto);
   }
